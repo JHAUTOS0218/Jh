@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { DataProvider, useData } from "@/lib/store";
 import { sb, configProblem, errorText } from "@/lib/supabase";
 import { TabBar } from "./TabBar";
@@ -10,7 +11,10 @@ import { BrandMark } from "./BrandMark";
 
 export function Shell({ children }: { children: ReactNode }) {
   const problem = configProblem();
+  const path = usePathname();
   if (problem) return <NotConfigured problem={problem} />;
+  // JH Comando es otra app: tiene su propia pantalla y no carga las finanzas
+  if (path?.startsWith("/comando")) return <>{children}</>;
   return (
     <DataProvider>
       <Gate>{children}</Gate>

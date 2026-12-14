@@ -3,6 +3,8 @@
 PWA de finanzas personales y de negocios (JH Autos, JH Bikes, Oro, Personal).
 Next.js + Supabase + Vercel. Guía de instalación en español: **[GUIA.md](./GUIA.md)**.
 
+Incluye **JH Comando** (`/comando`): centro de comando de tareas, rutinas e ideas con su propio ícono. Ver **[COMANDO.md](./COMANDO.md)**.
+
 ## Estructura
 - `supabase/00-instalar-todo.sql` — instalación nueva en un solo paso (01 + 02 + 03).
 - `supabase/01-fase1.sql` — esquema (tablas, seguridad RLS, saldos, conversión USD, datos iniciales).

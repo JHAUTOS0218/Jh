@@ -1,0 +1,780 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
+import { sb, errorText } from "@/lib/supabase";
+import {
+  addDays, areaGroups, dayOf, areaPending, describeRoutine, dueLabel, hoyGroups, inMode, longToday, missedLabel,
+  nextMonday, shortDate, today, todoGroups, weekStats, DIAS_CORTOS, DIAS_NOMBRE,
+  type Area, type Freq, type Item, type Mode, type Model, type Routine, type Task,
+} from "@/lib/comando";
+import { contenidoDelDia, saludo } from "@/lib/comando-dia";
+import { useComando, type CC } from "./useComando";
+
+type Tab = "hola" | "todo" | "hoy" | "ideas" | `a:${string}`;
+
+// ======================================================================
+//  Entrada: sesión (la misma de JH Finanzas) y pantalla
+// ======================================================================
+export function Comando() {
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+
+  useEffect(() => {
+    try { if (localStorage.getItem("cc-theme") === "light") setTheme("light"); } catch {}
+    sb().auth.getSession().then(({ data }) => setSession(data.session));
+    const { data } = sb().auth.onAuthStateChange((_e, s) => setSession(s));
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    document.body.style.background = theme === "light" ? "#F7F6F3" : "#0C0D10";
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", theme === "light" ? "#F7F6F3" : "#0C0D10");
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((t) => { const n = t === "dark" ? "light" : "dark"; try { localStorage.setItem("cc-theme", n); } catch {} return n; });
+
+  return (
+    <div className="cc" data-theme={theme}>
+      {session === undefined ? <div className="cc-center"><div className="cc-spin" /></div>
+        : session === null ? <Login />
+        : <App theme={theme} toggleTheme={toggleTheme} />}
+    </div>
+  );
+}
+
+function Login() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); setBusy(true); setErr(null);
+    const { error } = await sb().auth.signInWithPassword({ email: email.trim(), password });
+    setBusy(false); if (error) setErr(errorText(error));
+  };
+  return (
+    <form className="cc-center cc-login" onSubmit={submit}>
+      <div className="cc-logo">JH</div>
+      <h1>JH Comando</h1>
+      <p className="cc-muted">Entra con el mismo correo y contraseña de JH Finanzas.</p>
+      <label>Correo<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+      <label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+      {err && <p className="cc-err">{err}</p>}
+      <button className="cc-btn primary big" disabled={busy}>{busy ? "Entrando…" : "Entrar"}</button>
+    </form>
+  );
+}
+
+// ======================================================================
+//  App
+// ======================================================================
+function App({ theme, toggleTheme }: { theme: string; toggleTheme: () => void }) {
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastT = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toast = useCallback((m: string) => {
+    setToastMsg(m); if (toastT.current) clearTimeout(toastT.current);
+    toastT.current = setTimeout(() => setToastMsg(null), 2600);
+  }, []);
+  const cc = useComando(true, toast);
+  const m = cc.model;
+
+  const [tab, setTabState] = useState<Tab>("hola");
+  const [mode, setMode] = useState<Mode>("trabajo"); // siempre abre en Trabajo
+  const [openTask, setOpenTask] = useState<string | null>(null);
+  const [routineSheet, setRoutineSheet] = useState<{ id?: string; area?: string; title?: string } | null>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { try { const t = localStorage.getItem("cc-tab") as Tab | null; if (t) setTabState(t); } catch {} }, []);
+  const setTab = (t: Tab) => { setTabState(t); setOpenTask(null); try { localStorage.setItem("cc-tab", t); } catch {} window.scrollTo({ top: 0 }); };
+  useEffect(() => {
+    const el = tabsRef.current?.querySelector('[aria-selected="true"]') as HTMLElement | null;
+    el?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+  }, [tab, cc.loaded]);
+
+  const t = today();
+  const filter = useCallback((area: string) => inMode(m, area, mode), [m, mode]);
+  const counts = useMemo(() => {
+    const g = todoGroups(m, filter, t);
+    const h = hoyGroups(m, filter, t);
+    const c: Record<string, number> = {
+      todo: g.vencidas.length + g.semana.length + g.siguiente.length,
+      hoy: h.pendientes.length + h.rutinas.length,
+      ideas: m.ideas.filter((i) => i.status === "nueva").length,
+    };
+    m.areas.forEach((a) => (c["a:" + a.id] = areaPending(m, a.id, t)));
+    return c;
+  }, [m, filter, t]);
+
+  const areaTab = tab.startsWith("a:") ? tab.slice(2) : null;
+  const task = openTask ? m.tasks.find((x) => x.id === openTask) ?? null : null;
+
+  const complete = (it: Item, e: React.MouseEvent) => {
+    if (it.kind === "task") {
+      const done = it.task.status !== "hecha";
+      if (done) confetti(e);
+      cc.updateTask(it.task.id, { status: done ? "hecha" : "pendiente", done_at: done ? new Date().toISOString() : null });
+    } else {
+      const done = !m.done.has(it.routine.id + "|" + it.date);
+      if (done) confetti(e);
+      cc.logRoutine(it.routine.id, it.date, done);
+    }
+  };
+  const openItem = (it: Item) => { if (it.kind === "task") setOpenTask(it.task.id); else setRoutineSheet({ id: it.routine.id }); };
+  const rowProps = { m, onCheck: complete, onOpen: openItem };
+
+  return (
+    <>
+      <div className="cc-wrap">
+        <Header m={m} />
+        {tab !== "ideas" && <QuickAdd m={m} defaultArea={areaTab} cc={cc} toast={toast} onRoutine={(title, area) => setRoutineSheet({ title, area })} />}
+      </div>
+      <nav className="cc-tabs" ref={tabsRef} role="tablist">
+        <TabBtn id="hola" tab={tab} setTab={setTab}>Hola</TabBtn>
+        <TabBtn id="todo" tab={tab} setTab={setTab} n={counts.todo}>To-do</TabBtn>
+        <TabBtn id="hoy" tab={tab} setTab={setTab} n={counts.hoy}>Hoy</TabBtn>
+        {m.areas.map((a) => (
+          <TabBtn key={a.id} id={`a:${a.id}`} tab={tab} setTab={setTab} n={counts["a:" + a.id]} color={a.color}>{a.name}</TabBtn>
+        ))}
+        <TabBtn id="ideas" tab={tab} setTab={setTab} n={counts.ideas}>Ideas</TabBtn>
+      </nav>
+      <main className="cc-wrap cc-main">
+        {!cc.loaded ? <div className="cc-center small"><div className="cc-spin" /></div>
+          : cc.error ? <p className="cc-err">{cc.error}</p>
+          : tab === "hola" ? <Hola m={m} counts={counts} go={setTab} theme={theme} toggleTheme={toggleTheme} />
+          : tab === "todo" ? <TodoView m={m} mode={mode} setMode={setMode} rowProps={rowProps} />
+          : tab === "hoy" ? <HoyView m={m} mode={mode} setMode={setMode} rowProps={rowProps} />
+          : tab === "ideas" ? <IdeasView m={m} cc={cc} toast={toast} />
+          : areaTab && m.areaById[areaTab] ? <AreaView area={m.areaById[areaTab]} m={m} rowProps={rowProps} onNewRoutine={() => setRoutineSheet({ area: areaTab })} onRoutine={(id) => setRoutineSheet({ id })} />
+          : <p className="cc-empty">Esta área ya no existe.</p>}
+      </main>
+      {task && <TaskSheet task={task} m={m} cc={cc} onClose={() => setOpenTask(null)} toast={toast} />}
+      {routineSheet && <RoutineSheet init={routineSheet} m={m} cc={cc} onClose={() => setRoutineSheet(null)} toast={toast} />}
+      {toastMsg && <div className="cc-toast" role="status">{toastMsg}</div>}
+    </>
+  );
+}
+
+function TabBtn({ id, tab, setTab, n, color, children }: { id: Tab; tab: Tab; setTab: (t: Tab) => void; n?: number; color?: string; children: React.ReactNode }) {
+  return (
+    <button role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
+      {color && <i className="cc-dot" style={{ background: color }} />}
+      {children}
+      {n ? <span className="cc-count">{n}</span> : null}
+    </button>
+  );
+}
+
+// ======================================================================
+//  Cabecera: fecha, semana, % y racha
+// ======================================================================
+function Header({ m }: { m: Model }) {
+  const w = weekStats(m);
+  const max = Math.max(5, ...w.days.map((d) => d.n));
+  const R = 22, C = 2 * Math.PI * R;
+  return (
+    <header className="cc-head">
+      <div className="cc-headtop">
+        <div>
+          <p className="cc-kicker">JH Comando</p>
+          <h1 className="cc-date">{longToday()}</h1>
+        </div>
+        <div className="cc-ring" aria-label={`${w.pct}% de la semana`}>
+          <svg viewBox="0 0 56 56" width="56" height="56">
+            <circle cx="28" cy="28" r={R} className="cc-ring-bg" />
+            <circle cx="28" cy="28" r={R} className="cc-ring-fg" strokeDasharray={C} strokeDashoffset={C * (1 - w.pct / 100)} transform="rotate(-90 28 28)" />
+          </svg>
+          <b>{w.pct}%</b>
+        </div>
+      </div>
+      <div className="cc-week">
+        <div className="cc-dots">
+          {w.days.map((d, i) => (
+            <div key={d.date} className={"cc-day" + (d.isToday ? " today" : "") + (d.future ? " future" : "")} title={`${d.n} hechas`}>
+              <span className="cc-daydot"><i style={{ height: `${d.n ? Math.max(18, (d.n / max) * 100) : 0}%` }} /></span>
+              <small>{DIAS_CORTOS[(i + 1) % 7]}</small>
+            </div>
+          ))}
+        </div>
+        <div className="cc-streak"><b>{w.streak}</b><small>{w.streak === 1 ? "día seguido" : "días seguidos"}</small></div>
+      </div>
+    </header>
+  );
+}
+
+// ======================================================================
+//  Caja rápida para agregar
+// ======================================================================
+function QuickAdd({ m, defaultArea, cc, toast, onRoutine }: { m: Model; defaultArea: string | null; cc: CC; toast: (s: string) => void; onRoutine: (title: string, area: string) => void }) {
+  const [text, setText] = useState("");
+  const [area, setArea] = useState<string>("");
+  const [due, setDue] = useState("");
+  const [focus, setFocus] = useState(false);
+  const boxRef = useRef<HTMLFormElement>(null);
+  useEffect(() => { if (defaultArea) setArea(defaultArea); }, [defaultArea]);
+  useEffect(() => { if (!area && m.areas[0]) setArea(m.areas[0].id); }, [m.areas, area]);
+  const expanded = focus || text.length > 0;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = text.trim();
+    if (!title || !area) return;
+    const r = await cc.addTask({ area, title, due: due || null });
+    if (r) { setText(""); setDue(""); toast(`Agregada a ${m.areaById[area]?.name ?? "la lista"}`); }
+  };
+  return (
+    <form ref={boxRef} className={"cc-quick" + (expanded ? " open" : "")} onSubmit={submit}
+      onFocus={() => setFocus(true)} onBlur={(e) => { if (!boxRef.current?.contains(e.relatedTarget as Node)) setFocus(false); }}>
+      <div className="cc-quickrow">
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Agregar una tarea…" enterKeyHint="done" aria-label="Nueva tarea" />
+        <button className="cc-add" disabled={!text.trim()} aria-label="Agregar">+</button>
+      </div>
+      {expanded && (
+        <div className="cc-quickmore">
+          <div className="cc-chips scroll">
+            {m.areas.map((a) => (
+              <button type="button" key={a.id} className="cc-chip" aria-pressed={area === a.id} onClick={() => setArea(a.id)}>
+                <i className="cc-dot" style={{ background: a.color }} />{a.name}
+              </button>
+            ))}
+          </div>
+          <div className="cc-quickfoot">
+            <label className="cc-datefield">
+              <span>Fecha</span>
+              <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+            </label>
+            <button type="button" className="cc-chip" onClick={() => setDue(t0())}>Hoy</button>
+            <button type="button" className="cc-chip" onClick={() => setDue(addDays(t0(), 1))}>Mañana</button>
+            <button type="button" className="cc-link" onClick={() => { onRoutine(text.trim(), area); setText(""); }}>Se repite</button>
+          </div>
+        </div>
+      )}
+    </form>
+  );
+}
+const t0 = () => today();
+
+// ======================================================================
+//  Filas
+// ======================================================================
+interface RowProps { m: Model; onCheck: (it: Item, e: React.MouseEvent) => void; onOpen: (it: Item) => void }
+
+function Row({ it, m, onCheck, onOpen, showArea = true }: { it: Item; showArea?: boolean } & RowProps) {
+  const area = m.areaById[it.area];
+  let done = false, title = "", meta: React.ReactNode[] = [];
+  if (it.kind === "task") {
+    const x = it.task;
+    done = x.status === "hecha";
+    title = x.title;
+    if (x.due && !done) { const d = dueLabel(x.due); meta.push(<span key="d" className={"cc-due" + (d.late ? " late" : d.today ? " today" : "")}>{d.text}</span>); }
+    if (done && x.done_at) { const d = dayOf(x.done_at)!; meta.push(<span key="dn">{d === today() ? "Hecha hoy" : d === addDays(today(), -1) ? "Hecha ayer" : `Hecha el ${shortDate(d)}`}</span>); }
+    if (x.status === "en_progreso") meta.push(<span key="p" className="cc-badge prog">En progreso</span>);
+    if (x.is_next && !done && x.status !== "en_progreso") meta.push(<span key="n" className="cc-badge">Siguiente</span>);
+    if (x.subtasks.length) meta.push(<span key="s">{x.subtasks.filter((s) => s.done).length}/{x.subtasks.length} pasos</span>);
+  } else {
+    done = m.done.has(it.routine.id + "|" + it.date);
+    title = it.routine.title;
+    meta.push(<span key="r" className="cc-badge rut">Rutina</span>);
+    if (it.missed) meta.push(<span key="m" className="cc-due late">{missedLabel(it.date)}{it.more ? ` · y ${it.more} más` : ""}</span>);
+  }
+  return (
+    <li className={"cc-row" + (done ? " done" : "")}>
+      <button className="cc-check" onClick={(e) => onCheck(it, e)} aria-label={done ? "Marcar pendiente" : "Marcar hecha"} style={{ ["--c" as string]: area?.color }}>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg>
+      </button>
+      <button className="cc-rowbody" onClick={() => onOpen(it)}>
+        <span className="cc-title">{title}</span>
+        <span className="cc-meta">
+          {showArea && <span className="cc-tag"><i className="cc-dot" style={{ background: area?.color ?? "#888" }} />{area?.name ?? it.area}</span>}
+          {meta}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function Section({ title, items, rp, showArea = true, hint }: { title: string; items: Item[]; rp: RowProps; showArea?: boolean; hint?: string }) {
+  if (!items.length) return null;
+  return (
+    <section className="cc-sec">
+      <h2 className="cc-sectitle">{title}<span>{items.length}</span></h2>
+      {hint && <p className="cc-hint">{hint}</p>}
+      <ul className="cc-list">{items.map((it) => <Row key={it.key} it={it} {...rp} showArea={showArea} />)}</ul>
+    </section>
+  );
+}
+
+function DoneSection({ items, rp, title = "Hecho en los últimos 7 días", showArea = true }: { items: Item[]; rp: RowProps; title?: string; showArea?: boolean }) {
+  if (!items.length) return null;
+  return (
+    <section className="cc-sec cc-donesec">
+      <h2 className="cc-sectitle">{title}<span>{items.length}</span></h2>
+      <ul className="cc-list">{items.map((it) => <Row key={it.key} it={it} {...rp} showArea={showArea} />)}</ul>
+    </section>
+  );
+}
+
+function ModeSwitch({ mode, setMode }: { mode: Mode; setMode: (m: Mode) => void }) {
+  const opts: [Mode, string][] = [["trabajo", "Trabajo"], ["despues", "Después del trabajo"], ["todo", "Todo"]];
+  return (
+    <div className="cc-seg" role="radiogroup">
+      {opts.map(([k, v]) => <button key={k} role="radio" aria-checked={mode === k} onClick={() => setMode(k)}>{v}</button>)}
+    </div>
+  );
+}
+
+// ======================================================================
+//  To-do
+// ======================================================================
+function TodoBlock({ m, kind, rp }: { m: Model; kind: "trabajo" | "personal" | "todo"; rp: RowProps }) {
+  const f = (a: string) => kind === "todo" || (m.areaById[a]?.kind ?? "trabajo") === kind;
+  const g = todoGroups(m, f);
+  const empty = !g.vencidas.length && !g.semana.length && !g.siguiente.length;
+  return (
+    <>
+      <Section title="Vencidas" items={g.vencidas} rp={rp} />
+      <Section title="Hoy y próximos 7 días" items={g.semana} rp={rp} />
+      <Section title="Siguiente" items={g.siguiente} rp={rp} hint="Lo que marcaste para atacar después, sin fecha cercana." />
+      {empty && <p className="cc-empty">Nada urgente aquí. Revisa las áreas o marca algo como “Siguiente”.</p>}
+      <DoneSection items={g.hechas} rp={rp} />
+    </>
+  );
+}
+
+function workDayDone(m: Model) {
+  const h = hoyGroups(m, (a) => (m.areaById[a]?.kind ?? "trabajo") === "trabajo");
+  return h.pendientes.length + h.rutinas.length === 0 && h.hechas.length > 0;
+}
+
+function WorkDone({ setMode }: { setMode: (m: Mode) => void }) {
+  return (
+    <div className="cc-banner">
+      <p>Día de trabajo listo. Ahora lo personal.</p>
+      <button className="cc-btn" onClick={() => setMode("despues")}>Ver lo personal</button>
+    </div>
+  );
+}
+
+function TodoView({ m, mode, setMode, rowProps }: { m: Model; mode: Mode; setMode: (m: Mode) => void; rowProps: RowProps }) {
+  return (
+    <>
+      <ModeSwitch mode={mode} setMode={setMode} />
+      {mode === "trabajo" && workDayDone(m) && <WorkDone setMode={setMode} />}
+      {mode === "todo" ? (
+        <>
+          <TodoBlock m={m} kind="trabajo" rp={rowProps} />
+          <div className="cc-divider"><span>Después del trabajo</span></div>
+          <TodoBlock m={m} kind="personal" rp={rowProps} />
+        </>
+      ) : <TodoBlock m={m} kind={mode === "trabajo" ? "trabajo" : "personal"} rp={rowProps} />}
+    </>
+  );
+}
+
+// ======================================================================
+//  Hoy
+// ======================================================================
+function HoyBlock({ m, kind, rp }: { m: Model; kind: "trabajo" | "personal"; rp: RowProps }) {
+  const g = hoyGroups(m, (a) => (m.areaById[a]?.kind ?? "trabajo") === kind);
+  const empty = !g.pendientes.length && !g.rutinas.length;
+  return (
+    <>
+      <Section title="Vence hoy" items={g.pendientes} rp={rp} />
+      <Section title="Rutinas de hoy" items={g.rutinas} rp={rp} />
+      {empty && <p className="cc-empty">{g.hechas.length ? "Todo lo de hoy está hecho." : "No hay nada con fecha de hoy."}</p>}
+      <DoneSection items={g.hechas} rp={rp} title="Hecho hoy" />
+    </>
+  );
+}
+
+function HoyView({ m, mode, setMode, rowProps }: { m: Model; mode: Mode; setMode: (m: Mode) => void; rowProps: RowProps }) {
+  return (
+    <>
+      <ModeSwitch mode={mode} setMode={setMode} />
+      {mode === "trabajo" && workDayDone(m) && <WorkDone setMode={setMode} />}
+      {mode === "todo" ? (
+        <>
+          <HoyBlock m={m} kind="trabajo" rp={rowProps} />
+          <div className="cc-divider"><span>Después del trabajo</span></div>
+          <HoyBlock m={m} kind="personal" rp={rowProps} />
+        </>
+      ) : <HoyBlock m={m} kind={mode === "trabajo" ? "trabajo" : "personal"} rp={rowProps} />}
+    </>
+  );
+}
+
+// ======================================================================
+//  Área
+// ======================================================================
+function AreaView({ area, m, rowProps, onNewRoutine, onRoutine }: { area: Area; m: Model; rowProps: RowProps; onNewRoutine: () => void; onRoutine: (id: string) => void }) {
+  const g = areaGroups(m, area.id);
+  const routines = m.routines.filter((r) => r.area === area.id);
+  const empty = !g.progreso.length && !g.fecha.length && !g.siguiente.length && !g.resto.length && !g.vencidasRut.length;
+  return (
+    <>
+      <div className="cc-areahead">
+        <h2><i className="cc-dot big" style={{ background: area.color }} />{area.name}</h2>
+        <span className="cc-muted">{area.kind === "trabajo" ? "Trabajo" : "Personal"}</span>
+      </div>
+      <Section title="Rutinas pendientes" items={g.vencidasRut} rp={rowProps} showArea={false} />
+      <Section title="En progreso" items={g.progreso} rp={rowProps} showArea={false} />
+      <Section title="Con fecha" items={g.fecha} rp={rowProps} showArea={false} />
+      <Section title="Siguiente" items={g.siguiente} rp={rowProps} showArea={false} />
+      <Section title="Sin fecha" items={g.resto} rp={rowProps} showArea={false} />
+      {empty && <p className="cc-empty">No hay pendientes en {area.name}.</p>}
+      <section className="cc-sec">
+        <h2 className="cc-sectitle">Rutinas<span>{routines.length}</span></h2>
+        <ul className="cc-list">
+          {routines.map((r) => (
+            <li key={r.id} className={"cc-row" + (r.active ? "" : " paused")}>
+              <span className="cc-rutic" aria-hidden><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3" /></svg></span>
+              <button className="cc-rowbody" onClick={() => onRoutine(r.id)}>
+                <span className="cc-title">{r.title}</span>
+                <span className="cc-meta"><span>{describeRoutine(r)}</span>{!r.active && <span className="cc-badge">En pausa</span>}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <button className="cc-btn ghost" onClick={onNewRoutine}>Nueva rutina</button>
+      </section>
+      <DoneSection items={g.hechas} rp={rowProps} showArea={false} />
+    </>
+  );
+}
+
+// ======================================================================
+//  Hola
+// ======================================================================
+function Hola({ m, counts, go, theme, toggleTheme }: { m: Model; counts: Record<string, number>; go: (t: Tab) => void; theme: string; toggleTheme: () => void }) {
+  const c = contenidoDelDia();
+  const g = todoGroups(m, () => true);
+  const hw = hoyGroups(m, (a) => (m.areaById[a]?.kind ?? "trabajo") === "trabajo");
+  const hp = hoyGroups(m, (a) => m.areaById[a]?.kind === "personal");
+  const nW = hw.pendientes.length + hw.rutinas.length, nP = hp.pendientes.length + hp.rutinas.length;
+  return (
+    <div className="cc-hola">
+      <p className="cc-hello">{saludo()}, Julián.</p>
+      <p className="cc-frase">{c.frase}</p>
+      <div className="cc-summary">
+        <button onClick={() => go("hoy")}><b>{nW}</b><span>de trabajo para hoy</span></button>
+        <button onClick={() => go("hoy")}><b>{nP}</b><span>personales para hoy</span></button>
+        <button onClick={() => go("todo")} className={g.vencidas.length ? "late" : ""}><b>{g.vencidas.length}</b><span>vencidas</span></button>
+      </div>
+      <article className="cc-card">
+        <h3>Consejo del día</h3>
+        <p>{c.consejo}</p>
+      </article>
+      <article className="cc-card">
+        <h3>Palabra nueva</h3>
+        <p className="cc-word">{c.palabra[0]}</p>
+        <p>{c.palabra[1]}</p>
+      </article>
+      <article className="cc-card">
+        <h3>Cita</h3>
+        <blockquote>{c.cita[0]}</blockquote>
+        <p className="cc-muted">{c.cita[1]}</p>
+      </article>
+      <article className="cc-card soft">
+        <h3>Desde el chat</h3>
+        <p>Dile a Claude “agrégalo a mi lista” y aparece aquí en segundos, sin recargar.</p>
+        <p className="cc-muted">{counts.ideas ? `Tienes ${counts.ideas} ${counts.ideas === 1 ? "idea" : "ideas"} sin decidir.` : "Las ideas sueltas van en la pestaña Ideas."}</p>
+      </article>
+      <div className="cc-settings">
+        <button className="cc-btn ghost" onClick={toggleTheme}>{theme === "dark" ? "Usar modo claro" : "Usar modo oscuro"}</button>
+        <a className="cc-btn ghost" href="/">Abrir JH Finanzas</a>
+      </div>
+    </div>
+  );
+}
+
+// ======================================================================
+//  Ideas
+// ======================================================================
+function IdeasView({ m, cc, toast }: { m: Model; cc: CC; toast: (s: string) => void }) {
+  const [text, setText] = useState("");
+  const [picking, setPicking] = useState<string | null>(null);
+  const [showGone, setShowGone] = useState(false);
+  const nuevas = m.ideas.filter((i) => i.status === "nueva");
+  const soltadas = m.ideas.filter((i) => i.status === "soltada");
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault(); const v = text.trim(); if (!v) return;
+    await cc.addIdea(v); setText(""); toast("Idea guardada");
+  };
+  const toTask = async (id: string, text: string, area: string) => {
+    const r = await cc.addTask({ area, title: text, due: null });
+    if (r) { cc.updateIdea(id, { status: "tarea", area }); setPicking(null); toast(`Ahora es tarea en ${m.areaById[area]?.name}`); }
+  };
+  return (
+    <>
+      <form className="cc-ideabox" onSubmit={save}>
+        <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Anota la idea. Decides después." rows={2}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(e); } }} />
+        <button className="cc-btn primary" disabled={!text.trim()}>Guardar idea</button>
+      </form>
+      {!nuevas.length && <p className="cc-empty">No hay ideas sin decidir.</p>}
+      <ul className="cc-ideas">
+        {nuevas.map((i) => (
+          <li key={i.id} className="cc-idea">
+            <p>{i.text}</p>
+            <small className="cc-muted">{shortDate(i.created_at.slice(0, 10))}</small>
+            {picking === i.id ? (
+              <div className="cc-chips">
+                {m.areas.map((a) => (
+                  <button key={a.id} className="cc-chip" onClick={() => toTask(i.id, i.text, a.id)}><i className="cc-dot" style={{ background: a.color }} />{a.name}</button>
+                ))}
+                <button className="cc-link" onClick={() => setPicking(null)}>Cancelar</button>
+              </div>
+            ) : (
+              <div className="cc-ideaact">
+                <button className="cc-btn" onClick={() => setPicking(i.id)}>Volverla tarea</button>
+                <button className="cc-btn ghost" onClick={() => { cc.updateIdea(i.id, { status: "soltada" }); toast("Idea soltada"); }}>Dejarla ir</button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {soltadas.length > 0 && (
+        <section className="cc-sec">
+          <button className="cc-link" onClick={() => setShowGone(!showGone)}>{showGone ? "Ocultar" : "Ver"} ideas que dejaste ir ({soltadas.length})</button>
+          {showGone && (
+            <ul className="cc-ideas gone">
+              {soltadas.map((i) => (
+                <li key={i.id} className="cc-idea"><p>{i.text}</p><button className="cc-link" onClick={() => cc.updateIdea(i.id, { status: "nueva" })}>Recuperar</button></li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+    </>
+  );
+}
+
+// ======================================================================
+//  Hoja de una tarea
+// ======================================================================
+function Sheet({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  useEffect(() => {
+    const prev = document.body.style.overflow; document.body.style.overflow = "hidden";
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", k);
+    return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", k); };
+  }, [onClose]);
+  return (
+    <>
+      <div className="cc-backdrop" onClick={onClose} />
+      <div className="cc-sheet" role="dialog" aria-modal="true">
+        <div className="cc-grab" />
+        <button className="cc-close" onClick={onClose} aria-label="Cerrar">
+          <svg viewBox="0 0 20 20" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M5 5l10 10M15 5L5 15" /></svg>
+        </button>
+        {children}
+      </div>
+    </>
+  );
+}
+
+function TaskSheet({ task, m, cc, onClose, toast }: { task: Task; m: Model; cc: CC; onClose: () => void; toast: (s: string) => void }) {
+  const [edit, setEdit] = useState(false);
+  const [title, setTitle] = useState(task.title);
+  const [due, setDue] = useState(task.due ?? "");
+  const [area, setArea] = useState(task.area);
+  const [notes, setNotes] = useState(task.notes);
+  const [newSub, setNewSub] = useState("");
+  const [armed, setArmed] = useState(false);
+  useEffect(() => { setNotes(task.notes); }, [task.notes]);
+  const a = m.areaById[task.area];
+  const done = task.status === "hecha";
+  const t = today();
+
+  const move = (d: string, label: string) => { cc.updateTask(task.id, { due: d }); toast(`Pasó a ${label}`); onClose(); };
+  const subs = task.subtasks;
+  const setSubs = (s: typeof subs) => cc.updateTask(task.id, { subtasks: s });
+
+  return (
+    <Sheet onClose={onClose}>
+      <div className="cc-sheethead">
+        <span className="cc-tag"><i className="cc-dot" style={{ background: a?.color }} />{a?.name ?? task.area}</span>
+        {task.due && <span className={"cc-due" + (!done && task.due < t ? " late" : "")}>{dueLabel(task.due).text}</span>}
+      </div>
+      {!edit ? (
+        <>
+          <h2 className={"cc-sheettitle" + (done ? " done" : "")}>{task.title}</h2>
+          <textarea className="cc-notes" value={notes} placeholder="Detalle, contexto, números…" rows={3}
+            onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== task.notes && cc.updateTask(task.id, { notes })} />
+          <div className="cc-subs">
+            <h3>Sub-tareas</h3>
+            <ul>
+              {subs.map((s, i) => (
+                <li key={i} className={s.done ? "done" : ""}>
+                  <button className="cc-check small" onClick={() => setSubs(subs.map((x, j) => (j === i ? { ...x, done: !x.done } : x)))} aria-label="Marcar paso">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg>
+                  </button>
+                  <span>{s.t}</span>
+                  <button className="cc-x" onClick={() => setSubs(subs.filter((_, j) => j !== i))} aria-label="Quitar paso">
+                    <svg viewBox="0 0 20 20" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l8 8M14 6l-8 8" /></svg>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <form onSubmit={(e) => { e.preventDefault(); const v = newSub.trim(); if (!v) return; setSubs([...subs, { t: v, done: false }]); setNewSub(""); }}>
+              <input value={newSub} onChange={(e) => setNewSub(e.target.value)} placeholder="Agregar un paso" enterKeyHint="done" />
+            </form>
+          </div>
+          {!done && (
+            <div className="cc-actions">
+              <button className="cc-btn" onClick={() => move(addDays(t, 1), "mañana")}>Mañana</button>
+              <button className="cc-btn" onClick={() => move(nextMonday(t), "la próxima semana")}>La próxima semana</button>
+              <button className="cc-btn" aria-pressed={task.status === "en_progreso"}
+                onClick={() => cc.updateTask(task.id, { status: task.status === "en_progreso" ? "pendiente" : "en_progreso" })}>
+                {task.status === "en_progreso" ? "Quitar en progreso" : "En progreso"}
+              </button>
+              <button className="cc-btn" onClick={() => { setTitle(task.title); setDue(task.due ?? ""); setArea(task.area); setEdit(true); }}>Editar</button>
+              <button className="cc-btn wide" aria-pressed={task.is_next} onClick={() => cc.updateTask(task.id, { is_next: !task.is_next })}>
+                {task.is_next ? "Quitar de Siguiente" : "Marcar como Siguiente"}
+              </button>
+            </div>
+          )}
+          <div className="cc-sheetfoot">
+            <button className="cc-btn primary big" onClick={(e) => {
+              if (!done) confetti(e);
+              cc.updateTask(task.id, { status: done ? "pendiente" : "hecha", done_at: done ? null : new Date().toISOString() });
+              if (!done) onClose();
+            }}>{done ? "Volver a pendiente" : "Marcar hecha"}</button>
+            <button className={"cc-link danger" + (armed ? " armed" : "")} onClick={() => { if (!armed) { setArmed(true); return; } cc.deleteTask(task.id); toast("Tarea borrada"); onClose(); }}>
+              {armed ? "Toca otra vez para borrar" : "Borrar tarea"}
+            </button>
+          </div>
+        </>
+      ) : (
+        <form className="cc-form" onSubmit={(e) => { e.preventDefault(); if (!title.trim()) return; cc.updateTask(task.id, { title: title.trim(), due: due || null, area }); setEdit(false); toast("Guardado"); }}>
+          <label>Nombre<input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
+          <label>Fecha límite
+            <div className="cc-inline"><input type="date" value={due} onChange={(e) => setDue(e.target.value)} />{due && <button type="button" className="cc-link" onClick={() => setDue("")}>Sin fecha</button>}</div>
+          </label>
+          <div className="cc-field"><span>Área</span>
+            <div className="cc-chips">{m.areas.map((x) => <button type="button" key={x.id} className="cc-chip" aria-pressed={area === x.id} onClick={() => setArea(x.id)}><i className="cc-dot" style={{ background: x.color }} />{x.name}</button>)}</div>
+          </div>
+          <div className="cc-sheetfoot row">
+            <button type="button" className="cc-btn ghost" onClick={() => setEdit(false)}>Cancelar</button>
+            <button className="cc-btn primary">Guardar</button>
+          </div>
+        </form>
+      )}
+    </Sheet>
+  );
+}
+
+// ======================================================================
+//  Hoja de una rutina (nueva o existente)
+// ======================================================================
+function RoutineSheet({ init, m, cc, onClose, toast }: { init: { id?: string; area?: string; title?: string }; m: Model; cc: CC; onClose: () => void; toast: (s: string) => void }) {
+  const ex = init.id ? m.routines.find((r) => r.id === init.id) : undefined;
+  const [title, setTitle] = useState(ex?.title ?? init.title ?? "");
+  const [area, setArea] = useState(ex?.area ?? init.area ?? m.areas[0]?.id ?? "");
+  const [notes, setNotes] = useState(ex?.notes ?? "");
+  const [freq, setFreq] = useState<Freq>(ex?.freq ?? "semanal");
+  const [days, setDays] = useState<number[]>(ex?.days?.length ? ex.days : [new Date().getDay()]);
+  const [every, setEvery] = useState(ex?.every_weeks ?? 1);
+  const [monthDay, setMonthDay] = useState(ex?.month_day ?? new Date().getDate());
+  const [nth, setNth] = useState(ex?.nth ?? 1);
+  const [weekday, setWeekday] = useState(ex?.weekday ?? 5);
+  const [armed, setArmed] = useState(false);
+  if (init.id && !ex) return null;
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    if (freq === "semanal" && !days.length) { toast("Elige al menos un día"); return; }
+    const r: Partial<Routine> = { id: ex?.id, title: title.trim(), area, notes, freq, days: freq === "semanal" ? days : [], every_weeks: freq === "semanal" ? every : 1,
+      month_day: freq === "mes_dia" ? monthDay : null, nth: freq === "mes_nth" ? nth : null, weekday: freq === "mes_nth" ? weekday : null };
+    const ok = await cc.saveRoutine(r);
+    if (ok) { toast(ex ? "Rutina guardada" : "Rutina creada"); onClose(); }
+  };
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  return (
+    <Sheet onClose={onClose}>
+      <form className="cc-form" onSubmit={save}>
+        <h2 className="cc-sheettitle">{ex ? "Rutina" : "Nueva rutina"}</h2>
+        {ex && <p className="cc-muted">{describeRoutine(ex)}{!ex.active ? " · en pausa" : ""}</p>}
+        <label>Qué hay que hacer<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ej.: Subir historias" /></label>
+        <div className="cc-field"><span>Área</span>
+          <div className="cc-chips">{m.areas.map((x) => <button type="button" key={x.id} className="cc-chip" aria-pressed={area === x.id} onClick={() => setArea(x.id)}><i className="cc-dot" style={{ background: x.color }} />{x.name}</button>)}</div>
+        </div>
+        <div className="cc-field"><span>Se repite</span>
+          <div className="cc-chips">
+            {([["diaria", "Todos los días"], ["semanal", "Ciertos días"], ["mes_dia", "Un día del mes"], ["mes_nth", "Ej.: primer viernes"]] as [Freq, string][]).map(([k, v]) => (
+              <button type="button" key={k} className="cc-chip" aria-pressed={freq === k} onClick={() => setFreq(k)}>{v}</button>
+            ))}
+          </div>
+        </div>
+        {freq === "semanal" && (
+          <>
+            <div className="cc-weekpick">
+              {order.map((d) => (
+                <button type="button" key={d} aria-pressed={days.includes(d)} aria-label={DIAS_NOMBRE[d]}
+                  onClick={() => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}>{DIAS_CORTOS[d]}</button>
+              ))}
+            </div>
+            <div className="cc-chips">
+              <button type="button" className="cc-chip" aria-pressed={every === 1} onClick={() => setEvery(1)}>Cada semana</button>
+              <button type="button" className="cc-chip" aria-pressed={every === 2} onClick={() => setEvery(2)}>Cada 2 semanas</button>
+            </div>
+          </>
+        )}
+        {freq === "mes_dia" && (
+          <label>Día del mes<input type="number" inputMode="numeric" min={1} max={31} value={monthDay} onChange={(e) => setMonthDay(Math.max(1, Math.min(31, Number(e.target.value) || 1)))} /></label>
+        )}
+        {freq === "mes_nth" && (
+          <div className="cc-inline">
+            <select value={nth} onChange={(e) => setNth(Number(e.target.value))} aria-label="Cuál">
+              <option value={1}>Primer</option><option value={2}>Segundo</option><option value={3}>Tercer</option><option value={4}>Cuarto</option><option value={-1}>Último</option>
+            </select>
+            <select value={weekday} onChange={(e) => setWeekday(Number(e.target.value))} aria-label="Día">
+              {order.map((d) => <option key={d} value={d}>{DIAS_NOMBRE[d]}</option>)}
+            </select>
+            <span className="cc-muted">del mes</span>
+          </div>
+        )}
+        <label>Nota<textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} /></label>
+        <p className="cc-hint">Si un día se te pasa, queda en To-do como “pendiente del …” hasta que la marques.</p>
+        <div className="cc-sheetfoot">
+          <button className="cc-btn primary big">{ex ? "Guardar" : "Crear rutina"}</button>
+          {ex && (
+            <div className="cc-inline spread">
+              <button type="button" className="cc-link" onClick={() => { cc.saveRoutine({ id: ex.id, active: !ex.active }); toast(ex.active ? "Rutina en pausa" : "Rutina activa"); onClose(); }}>
+                {ex.active ? "Poner en pausa" : "Volver a activar"}
+              </button>
+              <button type="button" className={"cc-link danger" + (armed ? " armed" : "")} onClick={() => { if (!armed) { setArmed(true); return; } cc.deleteRoutine(ex.id); toast("Rutina borrada"); onClose(); }}>
+                {armed ? "Toca otra vez para borrar" : "Borrar rutina"}
+              </button>
+            </div>
+          )}
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+// ======================================================================
+//  Confeti
+// ======================================================================
+function confetti(e: React.MouseEvent) {
+  if (typeof window === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const x = e.clientX || window.innerWidth / 2, y = e.clientY || window.innerHeight / 2;
+  const box = document.createElement("div");
+  box.className = "cc-confetti";
+  const colors = ["#E5484D", "#F2A43A", "#5B8DEF", "#3FBF8A", "#A07CE8", "#C9A24B"];
+  for (let i = 0; i < 18; i++) {
+    const s = document.createElement("i");
+    const ang = Math.random() * Math.PI * 2, dist = 40 + Math.random() * 60;
+    s.style.left = x + "px"; s.style.top = y + "px";
+    s.style.background = colors[i % colors.length];
+    s.style.setProperty("--dx", Math.cos(ang) * dist + "px");
+    s.style.setProperty("--dy", Math.sin(ang) * dist - 30 + "px");
+    s.style.setProperty("--r", Math.random() * 360 + "deg");
+    box.appendChild(s);
+  }
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 900);
+}
