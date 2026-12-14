@@ -13,9 +13,11 @@ La base de datos ya quedó lista (tablas `cc_*` en Supabase, archivo `supabase/1
 ## Cómo funciona
 
 - **Hola**: frase, consejo, palabra nueva y cita del día, y un resumen de lo que tienes hoy.
-- **To-do**: lo que hay que atacar ya, de todas las áreas: vencidas, hoy y próximos 7 días, y lo marcado como *Siguiente*.
+- **To-do**: lo que hay que atacar ya (vencidas, próximos 7 días y *Siguiente*). Abre en *Todo*, dividido por área; también se puede ver *Por fecha*.
 - **Hoy**: lo que vence hoy, las rutinas del día y lo que ya hiciste.
-- **Áreas**: JH Autos, JH Bikes, JH Compraventa, Marca personal (trabajo) · Personal, Casa (después del trabajo).
+- **Áreas**: JH Autos, JH Bikes, Negociando con JH (N.JH), Marca personal (trabajo) · Personal, Casa (después del trabajo).
+- **Recomendaciones**: en To-do y Hola, según tus tareas (cobros, salidas, bloques de contenido…). Cada tarea puede traer su “Cómo hacerlo”.
+- **Recordatorios**: en Hola → *Activar recordatorios* (desde el ícono de la pantalla de inicio). Lo *Importante* con fecha avisa ese día a las 8:00 a. m.; cada tarea puede tener su hora; resumen diario a las 7:00 a. m.
 - **Ideas**: anota en dos segundos y decide después: *Volverla tarea* o *Dejarla ir*.
 - **Trabajo / Después del trabajo / Todo** en To-do y Hoy. Siempre abre en Trabajo.
 - Las **rutinas** que se te pasen quedan en To-do como “pendiente del viernes” hasta que las marques.
@@ -26,10 +28,11 @@ La base de datos ya quedó lista (tablas `cc_*` en Supabase, archivo `supabase/1
 JH Comando es mi lista de tareas. Vive en Supabase, proyecto "JH FINANZAS" (id hbpeqedlhxxlmkaxyrcd), tablas cc_*.
 Usa el conector de Supabase (execute_sql). Fechas en hora de Colombia.
 
-Áreas (cc_tasks.area): autos = JH Autos, bikes = JH Bikes, jh = JH Compraventa, marca = Marca personal (trabajo);
+Áreas (cc_tasks.area): autos = JH Autos, bikes = JH Bikes, jh = Negociando con JH (N.JH), marca = Marca personal (trabajo);
 personal = Personal, casa = Casa (después del trabajo).
 
-- Agregar tarea: insert into cc_tasks (area, title, notes, due, source) values ('autos', 'Título corto', 'detalle', '2026-12-20' o null, 'claude');
+- Agregar tarea: insert into cc_tasks (area, title, notes, tip, due, important, source) values ('autos', 'Título corto', 'detalle', 'cómo hacerla, en 1-3 frases', '2026-12-20' o null, true/false, 'claude');
+- Recordatorio a una hora: update cc_tasks set remind_at = '2026-12-20 15:00-05' where id = '...'; (llega como notificación al iPhone). Si es importante y tiene fecha, avisa solo ese día a las 8:00 a. m.
 - Marcar hecha: update cc_tasks set status = 'hecha', done_at = now() where id = '...';
 - En progreso: status = 'en_progreso'. Siguiente: is_next = true. Sub-tareas: subtasks = '[{"t":"paso","done":false}]'.
 - Rutina (lo que se repite): insert into cc_routines (area, title, freq, days, every_weeks, month_day, nth, weekday)
@@ -43,4 +46,5 @@ Reglas:
 3. Nunca borres nada (delete) sin preguntarme.
 4. Todo lo que yo diga que es importante debe quedar en JH Comando antes de terminar la conversación.
 5. Si terminamos algo que no estaba en la lista, agrégalo como tarea ya hecha (status 'hecha', done_at now()).
+6. A cada tarea nueva ponle en tip una recomendación concreta de cómo hacerla. Si es importante (plata, clientes, fechas límite), márcala important = true.
 ```

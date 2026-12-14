@@ -1,12 +1,14 @@
 // JH Comando · tipos, fechas y reglas de las listas (sin React)
 
 export type Kind = "trabajo" | "personal";
-export interface Area { id: string; name: string; color: string; kind: Kind; sort: number }
+export interface Area { id: string; name: string; short: string | null; color: string; kind: Kind; sort: number }
+export const areaLabel = (a?: Area) => (a ? a.short || a.name : "");
 export interface Sub { t: string; done: boolean }
 export interface Task {
   id: string; area: string; title: string; notes: string; due: string | null;
   status: "pendiente" | "en_progreso" | "hecha"; is_next: boolean; subtasks: Sub[];
   done_at: string | null; created_at: string;
+  tip: string; important: boolean; remind_at: string | null; reminded_at: string | null;
 }
 export type Freq = "diaria" | "semanal" | "mes_dia" | "mes_nth";
 export interface Routine {
@@ -235,3 +237,64 @@ export function weekStats(m: Model, t = today()) {
   while (counts[d]) { streak++; d = addDays(d, -1); }
   return { days, pct, streak, total, hechas };
 }
+
+// ---------------- Recomendaciones del día (reglas sobre tus propias tareas) ----------------
+const CALLE = /\b(llevar|pasar por|recoger|comprar|ir a|ir con|peritaje|mec[aá]nico|tr[aá]nsito|motilar|notar[ií]a|banco|lavar|entregar)\b/i;
+const CONTENIDO = /\b(grabar|editar|subir|programar|video|reel|historia|guion|guionizar|miniatura)\b/i;
+const MENSAJES = /\b(llamar|escribir|escribirle|responder|confirmar|cobrar|enviar|enviarle|mandar|hablar con|pagar)\b/i;
+const pesos = (s: string) => { const m = s.match(/\$\s?([\d.]+)/); return m ? Number(m[1].replace(/\./g, "")) : 0; };
+const fmt = (n: number) => "$" + n.toLocaleString("es-CO");
+const lista = (xs: string[]) => (xs.length <= 1 ? xs.join("") : xs.slice(0, -1).join(", ") + " y " + xs[xs.length - 1]);
+
+export interface Reco { title: string; body: string }
+
+export function recomendaciones(m: Model, t = today()): Reco[] {
+  const open = m.tasks.filter((x) => x.status !== "hecha");
+  const out: Reco[] = [];
+  const lim = addDays(t, 7);
+
+  const cobros = open.filter((x) => /^cobrar/i.test(x.title) && x.due && x.due <= t);
+  if (cobros.length) {
+    const total = cobros.reduce((s, x) => s + pesos(x.title), 0);
+    out.push({ title: `Cobra hoy${total ? " " + fmt(total) : ""}`, body: `Tienes ${cobros.length} ${cobros.length === 1 ? "cobro vencido" : "cobros vencidos"}. Mándalos juntos en un solo bloque de mensajes, con el valor exacto y tu número de cuenta.` });
+  }
+
+  const hoy = open.filter((x) => x.due === t);
+  if (hoy.length > 6) out.push({ title: "Hoy tienes demasiado", body: `Son ${hoy.length} cosas con fecha de hoy. Elige las 3 que sí o sí, y pasa el resto a mañana con el botón “Mañana”.` });
+
+  const urgentes = open.filter((x) => (x.due && x.due <= lim) || x.is_next || x.status === "en_progreso");
+  const calle = urgentes.filter((x) => CALLE.test(x.title));
+  if (calle.length >= 2) out.push({ title: "Una sola salida", body: `Junta en la misma vuelta: ${lista(calle.slice(0, 4).map((x) => "“" + x.title + "”"))}. Ahorras tráfico y medio día.` });
+
+  const contenido = open.filter((x) => CONTENIDO.test(x.title) && ["marca", "autos", "bikes"].includes(x.area));
+  if (contenido.length >= 2) out.push({ title: "Bloque de contenido", body: `Tienes ${contenido.length} tareas de videos. Hazlas en una sola sentada: guion, grabación y edición seguidos, con el celular en modo No molestar.` });
+
+  const msjs = urgentes.filter((x) => MENSAJES.test(x.title) && !/^cobrar/i.test(x.title));
+  if (msjs.length >= 2) out.push({ title: "Mensajes y llamadas primero", body: `Resuelve antes del mediodía, uno detrás de otro: ${lista(msjs.slice(0, 3).map((x) => "“" + x.title + "”"))}. Las respuestas te llegan mientras trabajas en lo demás.` });
+
+  const atrasadas = missedItems(m, t).filter((i) => i.kind === "rut" && i.more >= 2);
+  for (const i of atrasadas.slice(0, 1)) if (i.kind === "rut")
+    out.push({ title: "Rutina que no se está cumpliendo", body: `“${i.routine.title}” lleva ${i.more + 1} veces sin marcar. Si ya lo hiciste, márcalo; si los días no son realistas, cámbialos.` });
+
+  const viejas = open.filter((x) => !x.due && !x.is_next && x.status === "pendiente" && diffDays(x.created_at.slice(0, 10), t) >= 14);
+  if (viejas.length >= 3) out.push({ title: "Tareas quietas", body: `${viejas.length} tareas llevan más de 2 semanas sin fecha. Ponle fecha a una esta semana, o pásala a Ideas si ya no es prioridad.` });
+
+  const prog = open.filter((x) => x.status === "en_progreso");
+  if (prog.length > 3) out.push({ title: "Demasiadas cosas a medias", body: `Tienes ${prog.length} en progreso. Termina una antes de empezar otra.` });
+
+  if (!out.length) out.push({ title: "Vas bien", body: "No hay nada atrasado. Empieza por lo que más pereza te da: el resto del día es bajada." });
+  return out.slice(0, 3);
+}
+
+// ---------------- Recordatorios ----------------
+export function timeLabel(d: Date) {
+  const h = d.getHours(), mi = d.getMinutes();
+  return `${h % 12 || 12}:${String(mi).padStart(2, "0")} ${h < 12 ? "a. m." : "p. m."}`;
+}
+export function remindLabel(iso: string, t = today()) {
+  const d = new Date(iso), day = ymd(d);
+  const when = day === t ? "hoy" : day === addDays(t, 1) ? "mañana" : shortDate(day);
+  return `${when} ${timeLabel(d)}`;
+}
+/** Fecha y hora local "YYYY-MM-DD" + "HH:MM" → ISO */
+export const atLocal = (day: string, hm: string) => { const [h, mi] = hm.split(":").map(Number); const d = parse(day); d.setHours(h, mi, 0, 0); return d.toISOString(); };

@@ -72,18 +72,22 @@ export function useComando(enabled: boolean, toast: Toast) {
   }, [toast, load]);
 
   // ---------------- Tareas ----------------
-  const addTask = useCallback(async (v: { area: string; title: string; due: string | null; notes?: string; done?: boolean }) => {
-    const row = { area: v.area, title: v.title, due: v.due, notes: v.notes ?? "", status: v.done ? "hecha" : "pendiente", done_at: v.done ? new Date().toISOString() : null };
+  const addTask = useCallback(async (v: { area: string; title: string; due: string | null; notes?: string; done?: boolean; important?: boolean }) => {
+    const row = { area: v.area, title: v.title, due: v.due, notes: v.notes ?? "", important: !!v.important, status: v.done ? "hecha" : "pendiente", done_at: v.done ? new Date().toISOString() : null };
     const { data, error } = await sb().from("cc_tasks").insert(row).select().single();
     if (error) { toast(errorText(error)); return null; }
     setTasks((ts) => [...ts, { ...(data as Task), subtasks: [] }]);
     return data as Task;
   }, [toast]);
 
-  const updateTask = useCallback((id: string, patch: Partial<Task>) => {
+  const updateTask = useCallback(async (id: string, patch: Partial<Task>) => {
     setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, ...patch } : t)));
-    return run(sb().from("cc_tasks").update(patch).eq("id", id));
-  }, [run]);
+    const { data, error } = await sb().from("cc_tasks").update(patch).eq("id", id).select().single();
+    if (error) { toast(errorText(error)); load(); return false; }
+    // la base puede poner sola la hora del recordatorio (tareas importantes con fecha)
+    setTasks((ts) => ts.map((t) => (t.id === id ? { ...(data as Task), subtasks: Array.isArray((data as Task).subtasks) ? (data as Task).subtasks : [] } : t)));
+    return true;
+  }, [toast, load]);
 
   const deleteTask = useCallback((id: string) => {
     setTasks((ts) => ts.filter((t) => t.id !== id));
