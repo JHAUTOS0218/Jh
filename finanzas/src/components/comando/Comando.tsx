@@ -679,6 +679,7 @@ function TaskSheet({ task, m, cc, onClose, toast }: { task: Task; m: Model; cc: 
   const [notes, setNotes] = useState(task.notes);
   const [newSub, setNewSub] = useState("");
   const [armed, setArmed] = useState(false);
+  const [moving, setMoving] = useState(false);
   useEffect(() => { setNotes(task.notes); }, [task.notes]);
   const a = m.areaById[task.area];
   const done = task.status === "hecha";
@@ -691,9 +692,25 @@ function TaskSheet({ task, m, cc, onClose, toast }: { task: Task; m: Model; cc: 
   return (
     <Sheet onClose={onClose}>
       <div className="cc-sheethead">
-        <span className="cc-tag"><i className="cc-dot" style={{ background: a?.color }} />{areaLabel(a) || task.area}</span>
+        <button className="cc-areabtn" onClick={() => setMoving(!moving)} aria-expanded={moving}>
+          <i className="cc-dot" style={{ background: a?.color }} />{areaLabel(a) || task.area}
+          <span className="cc-areabtn-act">{moving ? "Cerrar" : "Cambiar"}</span>
+        </button>
         {task.due && <span className={"cc-due" + (!done && task.due < t ? " late" : "")}>{dueLabel(task.due).text}{task.due_time ? " · " + hourLabel(task.due_time) : ""}</span>}
       </div>
+      {moving && (
+        <div className="cc-movebox">
+          <h3>Mover a</h3>
+          <div className="cc-chips">
+            {m.areas.map((x) => (
+              <button key={x.id} className="cc-chip" aria-pressed={task.area === x.id}
+                onClick={() => { if (x.id !== task.area) { cc.updateTask(task.id, { area: x.id }); toast(`Movida a ${x.name}`); } setMoving(false); }}>
+                <i className="cc-dot" style={{ background: x.color }} />{areaLabel(x)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {!edit ? (
         <>
           <TitleEdit task={task} cc={cc} toast={toast} done={done} />

@@ -302,3 +302,7 @@
 .cc-titlerow .cc-pencil { margin: 0; width: 44px; height: 44px; opacity: 1; background: var(--surface-2); border-radius: 14px; }
 .cc .cc-titleedit textarea.cc-sheettitle { padding: 8px 12px; border: 1px solid var(--accent); border-radius: 14px; background: var(--bg); }
 .cc-titleedit .cc-btn { justify-self: start; margin-top: 6px; }
+.cc-areabtn { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line-2) !important; font-weight: 700; font-size: 14px; color: var(--ink); }
+.cc-areabtn-act { color: var(--accent); font-weight: 700; }
+.cc-movebox { background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
+.cc-movebox h3 { margin: 0 0 8px; font-size: 13px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
