@@ -20,9 +20,10 @@ type Tab = "hola" | "todo" | "hoy" | "ideas" | `a:${string}`;
 export function Comando() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [bar, setBar] = useState<"abajo" | "arriba">("abajo");
 
   useEffect(() => {
-    try { if (localStorage.getItem("cc-theme") === "light") setTheme("light"); } catch {}
+    try { if (localStorage.getItem("cc-theme") === "light") setTheme("light"); if (localStorage.getItem("cc-bar") === "arriba") setBar("arriba"); } catch {}
     sb().auth.getSession().then(({ data }) => setSession(data.session));
     const { data } = sb().auth.onAuthStateChange((_e, s) => setSession(s));
     return () => data.subscription.unsubscribe();
@@ -34,13 +35,14 @@ export function Comando() {
     if (meta) meta.setAttribute("content", theme === "light" ? "#F7F6F3" : "#0C0D10");
   }, [theme]);
 
+  const toggleBar = () => setBar((b) => { const n = b === "abajo" ? "arriba" : "abajo"; try { localStorage.setItem("cc-bar", n); } catch {} return n; });
   const toggleTheme = () => setTheme((t) => { const n = t === "dark" ? "light" : "dark"; try { localStorage.setItem("cc-theme", n); } catch {} return n; });
 
   return (
-    <div className="cc" data-theme={theme}>
+    <div className="cc" data-theme={theme} data-bar={bar}>
       {session === undefined ? <div className="cc-center"><div className="cc-spin" /></div>
         : session === null ? <Login />
-        : <App theme={theme} toggleTheme={toggleTheme} />}
+        : <App theme={theme} toggleTheme={toggleTheme} bar={bar} toggleBar={toggleBar} />}
     </div>
   );
 }
@@ -71,7 +73,7 @@ function Login() {
 // ======================================================================
 //  App
 // ======================================================================
-function App({ theme, toggleTheme }: { theme: string; toggleTheme: () => void }) {
+function App({ theme, toggleTheme, bar, toggleBar }: { theme: string; toggleTheme: () => void; bar: string; toggleBar: () => void }) {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastT = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toast = useCallback((m: string) => {
@@ -147,7 +149,7 @@ function App({ theme, toggleTheme }: { theme: string; toggleTheme: () => void })
       <main className="cc-wrap cc-main">
         {!cc.loaded ? <div className="cc-center small"><div className="cc-spin" /></div>
           : cc.error ? <p className="cc-err">{cc.error}</p>
-          : tab === "hola" ? <Hola m={m} counts={counts} go={setTab} theme={theme} toggleTheme={toggleTheme} toast={toast} />
+          : tab === "hola" ? <Hola m={m} counts={counts} go={setTab} theme={theme} toggleTheme={toggleTheme} toast={toast} bar={bar} toggleBar={toggleBar} />
           : tab === "todo" ? <TodoView m={m} mode={todoMode} setMode={setTodoMode} view={todoView} setView={setTodoView} rowProps={rowProps} />
           : tab === "hoy" ? <HoyView m={m} mode={mode} setMode={setMode} rowProps={rowProps} />
           : tab === "ideas" ? <IdeasView m={m} cc={cc} toast={toast} />
@@ -501,7 +503,7 @@ function AreaView({ area, m, rowProps, onNewRoutine, onRoutine }: { area: Area; 
 // ======================================================================
 //  Hola
 // ======================================================================
-function Hola({ m, counts, go, theme, toggleTheme, toast }: { m: Model; counts: Record<string, number>; go: (t: Tab) => void; theme: string; toggleTheme: () => void; toast: (s: string) => void }) {
+function Hola({ m, counts, go, theme, toggleTheme, toast, bar, toggleBar }: { m: Model; counts: Record<string, number>; go: (t: Tab) => void; theme: string; toggleTheme: () => void; toast: (s: string) => void; bar: string; toggleBar: () => void }) {
   const c = contenidoDelDia();
   const g = todoGroups(m, () => true);
   const hw = hoyGroups(m, (a) => (m.areaById[a]?.kind ?? "trabajo") === "trabajo");
@@ -538,6 +540,7 @@ function Hola({ m, counts, go, theme, toggleTheme, toast }: { m: Model; counts: 
       </article>
       <Recordatorios toast={toast} />
       <div className="cc-settings">
+        <button className="cc-btn ghost" onClick={toggleBar}>{bar === "abajo" ? "Pestañas arriba" : "Pestañas abajo"}</button>
         <button className="cc-btn ghost" onClick={toggleTheme}>{theme === "dark" ? "Usar modo claro" : "Usar modo oscuro"}</button>
         <a className="cc-btn ghost" href="/">Abrir JH Finanzas</a>
       </div>

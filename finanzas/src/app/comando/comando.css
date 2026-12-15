@@ -274,3 +274,15 @@
 .cc-tip p { margin: 0; font-size: 16px; }
 .cc-remindbox { display: grid; gap: 4px; }
 .cc-remindnow { margin: 0 0 6px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- Pestañas abajo (al alcance del pulgar, como en JH Finanzas) ---------- */
+.cc[data-bar="abajo"] { padding-bottom: calc(96px + var(--safe-bottom)); }
+.cc[data-bar="abajo"] .cc-tabs {
+  position: fixed; top: auto; bottom: 0; left: 0; right: 0; z-index: 30; margin: 0;
+  padding: 10px max(14px, env(safe-area-inset-left, 0px)) calc(10px + var(--safe-bottom));
+  border-bottom: 0; border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+}
+.cc[data-bar="abajo"] .cc-main { padding-top: 22px; }
+.cc[data-bar="abajo"] .cc-toast { bottom: calc(86px + var(--safe-bottom)); }
