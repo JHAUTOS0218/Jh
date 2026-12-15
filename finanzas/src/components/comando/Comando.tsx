@@ -670,7 +670,7 @@ function TaskSheet({ task, m, cc, onClose, toast }: { task: Task; m: Model; cc: 
       </div>
       {!edit ? (
         <>
-          <h2 className={"cc-sheettitle" + (done ? " done" : "")}>{task.title}</h2>
+          <TitleEdit task={task} cc={cc} toast={toast} done={done} />
           <textarea className="cc-notes" value={notes} placeholder="Detalle, contexto, números…" rows={3}
             onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== task.notes && cc.updateTask(task.id, { notes })} />
           {task.tip && (
@@ -750,6 +750,28 @@ function TaskSheet({ task, m, cc, onClose, toast }: { task: Task; m: Model; cc: 
         </form>
       )}
     </Sheet>
+  );
+}
+
+/** El nombre se cambia tocándolo: se guarda al salir del campo o con Enter */
+function TitleEdit({ task, cc, toast, done }: { task: Task; cc: CC; toast: (s: string) => void; done: boolean }) {
+  const [v, setV] = useState(task.title);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { setV(task.title); }, [task.title]);
+  const fit = () => { const el = ref.current; if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } };
+  useEffect(fit, [v]);
+  const save = () => {
+    const t = v.replace(/\s+/g, " ").trim();
+    if (!t) { setV(task.title); return; }
+    if (t !== task.title) { cc.updateTask(task.id, { title: t }); toast("Nombre guardado"); }
+  };
+  return (
+    <div className="cc-titleedit">
+      <textarea ref={ref} rows={1} value={v} aria-label="Nombre de la tarea" className={"cc-sheettitle" + (done ? " done" : "")}
+        onChange={(e) => setV(e.target.value)} onBlur={save}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); } }} />
+      <small className="cc-muted">Toca el nombre para cambiarlo</small>
+    </div>
   );
 }
 
