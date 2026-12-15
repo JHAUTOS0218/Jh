@@ -48,9 +48,13 @@ Deno.serve(async (req) => {
     const { data } = await db.from("cc_tasks").select("due,important").neq("status", "hecha").lte("due", t);
     const hoy = (data ?? []).filter((x) => x.due === t).length;
     const venc = (data ?? []).filter((x) => x.due < t).length;
-    if (!hoy && !venc) return json({ ok: true, sent: 0 });
+    const { data: rut } = await db.rpc("cc_routines_on", { d: t });
+    const pagos = (rut ?? []).filter((r: { title: string }) => /^pagar/i.test(r.title)).map((r: { title: string }) => r.title.replace(/^pagar\s+/i, ""));
+    if (!hoy && !venc && !pagos.length) return json({ ok: true, sent: 0 });
     const parts = [hoy ? `${hoy} ${hoy === 1 ? "cosa vence" : "cosas vencen"} hoy` : "", venc ? `${venc} ${venc === 1 ? "vencida" : "vencidas"}` : ""].filter(Boolean);
-    const n = await sendTo(null, { title: "Buenos días, Julián", body: parts.join(" y ") + ". Abre JH Comando para empezar.", url: "/comando", tag: "resumen" });
+    let body = parts.length ? parts.join(" y ") + "." : "";
+    if (pagos.length) body += (body ? " " : "") + "Pagos de hoy: " + pagos.join(", ") + ".";
+    const n = await sendTo(null, { title: "Buenos días, Julián", body, url: "/comando", tag: "resumen" });
     return json({ ok: true, sent: n });
   }
 
