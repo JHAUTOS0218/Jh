@@ -72,8 +72,8 @@ export function useComando(enabled: boolean, toast: Toast) {
   }, [toast, load]);
 
   // ---------------- Tareas ----------------
-  const addTask = useCallback(async (v: { area: string; title: string; due: string | null; notes?: string; done?: boolean; important?: boolean }) => {
-    const row = { area: v.area, title: v.title, due: v.due, notes: v.notes ?? "", important: !!v.important, status: v.done ? "hecha" : "pendiente", done_at: v.done ? new Date().toISOString() : null };
+  const addTask = useCallback(async (v: { area: string; title: string; due: string | null; notes?: string; done?: boolean; important?: boolean; due_time?: string | null }) => {
+    const row = { area: v.area, title: v.title, due: v.due, due_time: v.due_time ?? null, notes: v.notes ?? "", important: !!v.important, status: v.done ? "hecha" : "pendiente", done_at: v.done ? new Date().toISOString() : null };
     const { data, error } = await sb().from("cc_tasks").insert(row).select().single();
     if (error) { toast(errorText(error)); return null; }
     setTasks((ts) => [...ts, { ...(data as Task), subtasks: [] }]);

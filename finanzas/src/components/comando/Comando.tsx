@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { sb, errorText } from "@/lib/supabase";
 import {
-  addDays, areaGroups, dayOf, areaPending, describeRoutine, dueLabel, hoyGroups, inMode, longToday, missedLabel,
+  addDays, areaGroups, dayOf, areaPending, describeRoutine, dueLabel, hoyGroups, inMode, longToday, missedLabel, hourLabel,
   nextMonday, shortDate, today, todoGroups, weekStats, recomendaciones, areaLabel, remindLabel, atLocal, ymd, DIAS_CORTOS, DIAS_NOMBRE,
   type Area, type Freq, type Item, type Mode, type Model, type Routine, type Task,
 } from "@/lib/comando";
@@ -217,6 +217,7 @@ function QuickAdd({ m, defaultArea, cc, toast, onRoutine }: { m: Model; defaultA
   const [text, setText] = useState("");
   const [area, setArea] = useState<string>("");
   const [due, setDue] = useState("");
+  const [hora, setHora] = useState("");
   const [important, setImportant] = useState(false);
   const [focus, setFocus] = useState(false);
   const boxRef = useRef<HTMLFormElement>(null);
@@ -228,8 +229,11 @@ function QuickAdd({ m, defaultArea, cc, toast, onRoutine }: { m: Model; defaultA
     e.preventDefault();
     const title = text.trim();
     if (!title || !area) return;
-    const r = await cc.addTask({ area, title, due: due || null, important });
-    if (r) { setText(""); setDue(""); setImportant(false); toast(important && due ? `Agregada. Te aviso ese día a las 8:00 a. m.` : `Agregada a ${areaLabel(m.areaById[area]) || "la lista"}`); }
+    const r = await cc.addTask({ area, title, due: due || null, due_time: due && hora ? hora : null, important });
+    if (r) {
+      toast(due && hora ? `Agregada. Te aviso 30 minutos antes.` : important && due ? `Agregada. Te aviso ese día a las 8:00 a. m.` : `Agregada a ${areaLabel(m.areaById[area]) || "la lista"}`);
+      setText(""); setDue(""); setHora(""); setImportant(false);
+    }
   };
   return (
     <form ref={boxRef} className={"cc-quick" + (expanded ? " open" : "")} onSubmit={submit}
@@ -252,6 +256,12 @@ function QuickAdd({ m, defaultArea, cc, toast, onRoutine }: { m: Model; defaultA
               <span>Fecha</span>
               <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
             </label>
+            {due && (
+              <label className="cc-datefield">
+                <span>Hora</span>
+                <input type="time" value={hora} onChange={(e) => setHora(e.target.value)} />
+              </label>
+            )}
             <button type="button" className="cc-chip" onClick={() => setDue(t0())}>Hoy</button>
             <button type="button" className="cc-chip" onClick={() => setDue(addDays(t0(), 1))}>Mañana</button>
             <button type="button" className="cc-chip" aria-pressed={important} onClick={() => setImportant(!important)}>Importante</button>
@@ -276,10 +286,10 @@ function Row({ it, m, onCheck, onOpen, showArea = true }: { it: Item; showArea?:
     const x = it.task;
     done = x.status === "hecha";
     title = x.title;
-    if (x.due && !done) { const d = dueLabel(x.due); meta.push(<span key="d" className={"cc-due" + (d.late ? " late" : d.today ? " today" : "")}>{d.text}</span>); }
+    if (x.due && !done) { const d = dueLabel(x.due); meta.push(<span key="d" className={"cc-due" + (d.late ? " late" : d.today ? " today" : "")}>{d.text}{x.due_time ? " · " + hourLabel(x.due_time) : ""}</span>); }
     if (done && x.done_at) { const d = dayOf(x.done_at)!; meta.push(<span key="dn">{d === today() ? "Hecha hoy" : d === addDays(today(), -1) ? "Hecha ayer" : `Hecha el ${shortDate(d)}`}</span>); }
     if (x.important && !done) meta.push(<span key="i" className="cc-badge imp">Importante</span>);
-    if (x.remind_at && !done && !x.reminded_at) meta.push(<span key="ra" className="cc-remind">Aviso {remindLabel(x.remind_at)}</span>);
+    if (x.remind_at && !done && !x.reminded_at && !x.due_time && new Date(x.remind_at).getTime() > Date.now()) meta.push(<span key="ra" className="cc-remind">Aviso {remindLabel(x.remind_at)}</span>);
     if (x.status === "en_progreso") meta.push(<span key="p" className="cc-badge prog">En progreso</span>);
     if (x.is_next && !done && x.status !== "en_progreso") meta.push(<span key="n" className="cc-badge">Siguiente</span>);
     if (x.subtasks.length) meta.push(<span key="s">{x.subtasks.filter((s) => s.done).length}/{x.subtasks.length} pasos</span>);
@@ -638,6 +648,7 @@ function TaskSheet({ task, m, cc, onClose, toast }: { task: Task; m: Model; cc: 
   const [edit, setEdit] = useState(false);
   const [title, setTitle] = useState(task.title);
   const [due, setDue] = useState(task.due ?? "");
+  const [hora, setHora] = useState(task.due_time?.slice(0, 5) ?? "");
   const [area, setArea] = useState(task.area);
   const [notes, setNotes] = useState(task.notes);
   const [newSub, setNewSub] = useState("");
@@ -655,7 +666,7 @@ function TaskSheet({ task, m, cc, onClose, toast }: { task: Task; m: Model; cc: 
     <Sheet onClose={onClose}>
       <div className="cc-sheethead">
         <span className="cc-tag"><i className="cc-dot" style={{ background: a?.color }} />{areaLabel(a) || task.area}</span>
-        {task.due && <span className={"cc-due" + (!done && task.due < t ? " late" : "")}>{dueLabel(task.due).text}</span>}
+        {task.due && <span className={"cc-due" + (!done && task.due < t ? " late" : "")}>{dueLabel(task.due).text}{task.due_time ? " · " + hourLabel(task.due_time) : ""}</span>}
       </div>
       {!edit ? (
         <>
@@ -696,7 +707,7 @@ function TaskSheet({ task, m, cc, onClose, toast }: { task: Task; m: Model; cc: 
                 onClick={() => cc.updateTask(task.id, { status: task.status === "en_progreso" ? "pendiente" : "en_progreso" })}>
                 {task.status === "en_progreso" ? "Quitar en progreso" : "En progreso"}
               </button>
-              <button className="cc-btn" onClick={() => { setTitle(task.title); setDue(task.due ?? ""); setArea(task.area); setEdit(true); }}>Editar</button>
+              <button className="cc-btn" onClick={() => { setTitle(task.title); setDue(task.due ?? ""); setHora(task.due_time?.slice(0, 5) ?? ""); setArea(task.area); setEdit(true); }}>Editar</button>
               <button className="cc-btn" aria-pressed={task.is_next} onClick={() => cc.updateTask(task.id, { is_next: !task.is_next })}>
                 {task.is_next ? "Quitar Siguiente" : "Siguiente"}
               </button>
@@ -717,11 +728,17 @@ function TaskSheet({ task, m, cc, onClose, toast }: { task: Task; m: Model; cc: 
           </div>
         </>
       ) : (
-        <form className="cc-form" onSubmit={(e) => { e.preventDefault(); if (!title.trim()) return; cc.updateTask(task.id, { title: title.trim(), due: due || null, area }); setEdit(false); toast("Guardado"); }}>
+        <form className="cc-form" onSubmit={(e) => { e.preventDefault(); if (!title.trim()) return; cc.updateTask(task.id, { title: title.trim(), due: due || null, due_time: due && hora ? hora : null, area }); setEdit(false); toast("Guardado"); }}>
           <label>Nombre<input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
           <label>Fecha límite
-            <div className="cc-inline"><input type="date" value={due} onChange={(e) => setDue(e.target.value)} />{due && <button type="button" className="cc-link" onClick={() => setDue("")}>Sin fecha</button>}</div>
+            <div className="cc-inline"><input type="date" value={due} onChange={(e) => setDue(e.target.value)} />{due && <button type="button" className="cc-link" onClick={() => { setDue(""); setHora(""); }}>Sin fecha</button>}</div>
           </label>
+          {due && (
+            <label>Hora (solo si es una cita)
+              <div className="cc-inline"><input type="time" value={hora} onChange={(e) => setHora(e.target.value)} />{hora && <button type="button" className="cc-link" onClick={() => setHora("")}>Sin hora</button>}</div>
+              <span className="cc-hint" style={{ margin: 0 }}>Te aviso 30 minutos antes.</span>
+            </label>
+          )}
           <div className="cc-field"><span>Área</span>
             <div className="cc-chips">{m.areas.map((x) => <button type="button" key={x.id} className="cc-chip" aria-pressed={area === x.id} onClick={() => setArea(x.id)}><i className="cc-dot" style={{ background: x.color }} />{areaLabel(x)}</button>)}</div>
           </div>

@@ -8,7 +8,7 @@ export interface Task {
   id: string; area: string; title: string; notes: string; due: string | null;
   status: "pendiente" | "en_progreso" | "hecha"; is_next: boolean; subtasks: Sub[];
   done_at: string | null; created_at: string;
-  tip: string; important: boolean; remind_at: string | null; reminded_at: string | null;
+  tip: string; important: boolean; remind_at: string | null; reminded_at: string | null; due_time: string | null;
 }
 export type Freq = "diaria" | "semanal" | "mes_dia" | "mes_nth";
 export interface Routine {
@@ -138,7 +138,10 @@ export const inMode = (m: Model, area: string, mode: Mode) =>
 
 const open = (t: Task) => t.status !== "hecha";
 const byDue = (a: Item, b: Item) => (dueOf(a) || "9999").localeCompare(dueOf(b) || "9999");
-function dueOf(i: Item) { return i.kind === "task" ? i.task.due : i.date; }
+/** Fecha + hora para ordenar: lo que tiene hora va primero en su día, en orden de hora */
+function dueOf(i: Item) { return i.kind === "task" ? (i.task.due ? i.task.due + (i.task.due_time ? " " + i.task.due_time : " 99") : null) : i.date + " 99"; }
+/** "13:30:00" → "1:30 p. m." */
+export function hourLabel(hms: string) { const [h, mi] = hms.split(":").map(Number); return `${h % 12 || 12}:${String(mi).padStart(2, "0")} ${h < 12 ? "a. m." : "p. m."}`; }
 
 export function missedItems(m: Model, t = today()): Item[] {
   const out: Item[] = [];
@@ -181,7 +184,7 @@ export function doneRecent(m: Model, filter: (area: string) => boolean, t = toda
 
 export interface HoyGroups { pendientes: Item[]; rutinas: Item[]; hechas: Item[] }
 export function hoyGroups(m: Model, filter: (area: string) => boolean, t = today()): HoyGroups {
-  const pendientes = m.tasks.filter((x) => filter(x.area) && open(x) && x.due === t).map(ti);
+  const pendientes = m.tasks.filter((x) => filter(x.area) && open(x) && x.due === t).map(ti).sort(byDue);
   const rt = todayRoutineItems(m, t);
   const hechasT = m.tasks.filter((x) => filter(x.area) && x.status === "hecha" && dayOf(x.done_at) === t).map(ti);
   return { pendientes, rutinas: rt.pending.filter((i) => filter(i.area)), hechas: [...hechasT, ...rt.done.filter((i) => filter(i.area))] };
