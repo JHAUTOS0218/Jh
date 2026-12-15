@@ -129,7 +129,12 @@ function App({ theme, toggleTheme, bar, toggleBar }: { theme: string; toggleThem
     }
   };
   const openItem = (it: Item) => { if (it.kind === "task") setOpenTask(it.task.id); else setRoutineSheet({ id: it.routine.id }); };
-  const rowProps = { m, onCheck: complete, onOpen: openItem };
+  const rename = (it: Item, title: string) => {
+    if (it.kind === "task") cc.updateTask(it.task.id, { title });
+    else cc.saveRoutine({ id: it.routine.id, title });
+    toast("Nombre guardado");
+  };
+  const rowProps = { m, onCheck: complete, onOpen: openItem, onRename: rename };
 
   return (
     <>
@@ -277,9 +282,10 @@ const t0 = () => today();
 // ======================================================================
 //  Filas
 // ======================================================================
-interface RowProps { m: Model; onCheck: (it: Item, e: React.MouseEvent) => void; onOpen: (it: Item) => void }
+interface RowProps { m: Model; onCheck: (it: Item, e: React.MouseEvent) => void; onOpen: (it: Item) => void; onRename: (it: Item, title: string) => void }
 
-function Row({ it, m, onCheck, onOpen, showArea = true }: { it: Item; showArea?: boolean } & RowProps) {
+function Row({ it, m, onCheck, onOpen, onRename, showArea = true }: { it: Item; showArea?: boolean } & RowProps) {
+  const [editing, setEditing] = useState(false);
   const area = m.areaById[it.area];
   let done = false, title = "", meta: React.ReactNode[] = [];
   if (it.kind === "task") {
@@ -304,14 +310,39 @@ function Row({ it, m, onCheck, onOpen, showArea = true }: { it: Item; showArea?:
       <button className="cc-check" onClick={(e) => onCheck(it, e)} aria-label={done ? "Marcar pendiente" : "Marcar hecha"} style={{ ["--c" as string]: area?.color }}>
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg>
       </button>
-      <button className="cc-rowbody" onClick={() => onOpen(it)}>
-        <span className="cc-title">{title}</span>
-        <span className="cc-meta">
-          {showArea && <span className="cc-tag"><i className="cc-dot" style={{ background: area?.color ?? "#888" }} />{areaLabel(area) || it.area}</span>}
-          {meta}
-        </span>
-      </button>
+      {editing ? (
+        <RowTitleEdit initial={title} onDone={(v) => { setEditing(false); if (v && v !== title) onRename(it, v); }} />
+      ) : (
+        <button className="cc-rowbody" onClick={() => onOpen(it)}>
+          <span className="cc-title">{title}</span>
+          <span className="cc-meta">
+            {showArea && <span className="cc-tag"><i className="cc-dot" style={{ background: area?.color ?? "#888" }} />{areaLabel(area) || it.area}</span>}
+            {meta}
+          </span>
+        </button>
+      )}
+      {!editing && !done && (
+        <button className="cc-pencil" onClick={() => setEditing(true)} aria-label="Cambiar el nombre">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M13.5 3.5l3 3L7 16H4v-3z" /></svg>
+        </button>
+      )}
     </li>
+  );
+}
+
+function RowTitleEdit({ initial, onDone }: { initial: string; onDone: (v: string) => void }) {
+  const [v, setV] = useState(initial);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const done = useRef(false);
+  useEffect(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
+  useEffect(() => { const el = ref.current; if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }, [v]);
+  const finish = () => { if (done.current) return; done.current = true; onDone(v.replace(/\s+/g, " ").trim()); };
+  return (
+    <div className="cc-rowedit">
+      <textarea ref={ref} rows={1} value={v} aria-label="Nombre de la tarea" onChange={(e) => setV(e.target.value)} onBlur={finish}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); finish(); } if (e.key === "Escape") { done.current = true; onDone(""); } }} />
+      <button className="cc-link" onMouseDown={(e) => e.preventDefault()} onClick={finish}>Listo</button>
+    </div>
   );
 }
 

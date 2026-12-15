@@ -292,3 +292,8 @@
 .cc .cc-titleedit textarea.cc-sheettitle { padding: 2px 0; min-height: 0; border: 0; border-bottom: 1px dashed transparent; border-radius: 0; background: transparent; resize: none; overflow: hidden; font-size: 24px; font-weight: 800; line-height: 1.25; }
 .cc .cc-titleedit textarea.cc-sheettitle:focus { border-bottom-color: var(--accent); }
 .cc-titleedit small { font-size: 12px; }
+.cc-pencil { width: 40px; height: 40px; margin: -6px -10px 0 -6px; flex: none; display: grid; place-items: center; color: var(--muted); opacity: 0.7; border-radius: 12px; }
+.cc-pencil svg { width: 18px; height: 18px; }
+.cc-rowedit { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; }
+.cc .cc-rowedit textarea { flex: 1; min-height: 0; padding: 4px 8px; font-size: 17px; font-weight: 600; resize: none; overflow: hidden; border-radius: 10px; border-color: var(--accent); background: var(--bg); line-height: 1.35; }
+.cc-rowedit .cc-link { min-height: 36px; }
