@@ -297,3 +297,8 @@
 .cc-rowedit { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; }
 .cc .cc-rowedit textarea { flex: 1; min-height: 0; padding: 4px 8px; font-size: 17px; font-weight: 600; resize: none; overflow: hidden; border-radius: 10px; border-color: var(--accent); background: var(--bg); line-height: 1.35; }
 .cc-rowedit .cc-link { min-height: 36px; }
+.cc-titlerow { display: flex; align-items: flex-start; gap: 6px; padding-right: 40px; }
+.cc-titlerow .cc-sheettitle { padding-right: 0; flex: 1; cursor: text; }
+.cc-titlerow .cc-pencil { margin: 0; width: 44px; height: 44px; opacity: 1; background: var(--surface-2); border-radius: 14px; }
+.cc .cc-titleedit textarea.cc-sheettitle { padding: 8px 12px; border: 1px solid var(--accent); border-radius: 14px; background: var(--bg); }
+.cc-titleedit .cc-btn { justify-self: start; margin-top: 6px; }

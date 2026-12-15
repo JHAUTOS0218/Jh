@@ -321,11 +321,6 @@ function Row({ it, m, onCheck, onOpen, onRename, showArea = true }: { it: Item; 
           </span>
         </button>
       )}
-      {!editing && !done && (
-        <button className="cc-pencil" onClick={() => setEditing(true)} aria-label="Cambiar el nombre">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M13.5 3.5l3 3L7 16H4v-3z" /></svg>
-        </button>
-      )}
     </li>
   );
 }
@@ -786,22 +781,35 @@ function TaskSheet({ task, m, cc, onClose, toast }: { task: Task; m: Model; cc: 
 
 /** El nombre se cambia tocándolo: se guarda al salir del campo o con Enter */
 function TitleEdit({ task, cc, toast, done }: { task: Task; cc: CC; toast: (s: string) => void; done: boolean }) {
+  const [editing, setEditing] = useState(false);
   const [v, setV] = useState(task.title);
   const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { setV(task.title); }, [task.title]);
-  const fit = () => { const el = ref.current; if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } };
-  useEffect(fit, [v]);
+  useEffect(() => { if (!editing) setV(task.title); }, [task.title, editing]);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    el.style.height = "auto"; el.style.height = el.scrollHeight + "px";
+  }, [v, editing]);
+  useEffect(() => { if (editing) { const el = ref.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); } }, [editing]);
   const save = () => {
     const t = v.replace(/\s+/g, " ").trim();
+    setEditing(false);
     if (!t) { setV(task.title); return; }
     if (t !== task.title) { cc.updateTask(task.id, { title: t }); toast("Nombre guardado"); }
   };
+  if (!editing) return (
+    <div className="cc-titlerow">
+      <h2 className={"cc-sheettitle" + (done ? " done" : "")} onClick={() => setEditing(true)}>{task.title}</h2>
+      <button className="cc-pencil" onClick={() => setEditing(true)} aria-label="Editar el nombre">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M13.5 3.5l3 3L7 16H4v-3z" /></svg>
+      </button>
+    </div>
+  );
   return (
     <div className="cc-titleedit">
-      <textarea ref={ref} rows={1} value={v} aria-label="Nombre de la tarea" className={"cc-sheettitle" + (done ? " done" : "")}
+      <textarea ref={ref} rows={1} value={v} aria-label="Nombre de la tarea" className="cc-sheettitle"
         onChange={(e) => setV(e.target.value)} onBlur={save}
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); } }} />
-      <small className="cc-muted">Toca el nombre para cambiarlo</small>
+      <button className="cc-btn primary" onMouseDown={(e) => e.preventDefault()} onClick={save}>Guardar nombre</button>
     </div>
   );
 }
