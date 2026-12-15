@@ -286,3 +286,5 @@
 }
 .cc[data-bar="abajo"] .cc-main { padding-top: 22px; }
 .cc[data-bar="abajo"] .cc-toast { bottom: calc(86px + var(--safe-bottom)); }
+.cc-whenbox h3 { margin: 0 0 6px; font-size: 13px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.cc-inline.wrap { flex-wrap: wrap; }

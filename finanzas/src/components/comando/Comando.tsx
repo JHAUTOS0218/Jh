@@ -679,6 +679,7 @@ function TaskSheet({ task, m, cc, onClose, toast }: { task: Task; m: Model; cc: 
               <p>{task.tip}</p>
             </div>
           )}
+          {!done && <WhenBox task={task} cc={cc} toast={toast} />}
           {!done && <RemindBox task={task} cc={cc} toast={toast} />}
           <div className="cc-subs">
             <h3>Sub-tareas</h3>
@@ -749,6 +750,35 @@ function TaskSheet({ task, m, cc, onClose, toast }: { task: Task; m: Model; cc: 
         </form>
       )}
     </Sheet>
+  );
+}
+
+/** Fecha y hora de la tarea, a la vista: la hora es para citas y avisa 30 minutos antes */
+function WhenBox({ task, cc, toast }: { task: Task; cc: CC; toast: (s: string) => void }) {
+  const [hora, setHora] = useState(task.due_time?.slice(0, 5) ?? "");
+  const pend = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => { setHora(task.due_time?.slice(0, 5) ?? ""); }, [task.due_time]);
+  const saveHora = (h: string) => {
+    setHora(h);
+    if (!h) { cc.updateTask(task.id, { due_time: null }); return; }
+    // si no tenía fecha, la hora es para hoy
+    cc.updateTask(task.id, { due_time: h, due: task.due ?? today() });
+    toast(`Hora: ${hourLabel(h + ":00")}. Te aviso 30 minutos antes.`.replace("m..", "m."));
+  };
+  return (
+    <div className="cc-whenbox">
+      <h3>Fecha y hora</h3>
+      <div className="cc-inline wrap">
+        <label className="cc-datefield"><span>Fecha</span>
+          <input type="date" value={task.due ?? ""} onChange={(e) => cc.updateTask(task.id, { due: e.target.value || null, ...(e.target.value ? {} : { due_time: null }) })} />
+        </label>
+        <label className="cc-datefield"><span>Hora</span>
+          <input type="time" value={hora} onChange={(e) => { const v = e.target.value; setHora(v); if (pend.current) clearTimeout(pend.current); pend.current = setTimeout(() => { if (v !== (task.due_time?.slice(0, 5) ?? "")) saveHora(v); }, 900); }} />
+        </label>
+        {hora && <button className="cc-link" onClick={() => { if (pend.current) clearTimeout(pend.current); saveHora(""); }}>Sin hora</button>}
+      </div>
+      <p className="cc-hint" style={{ margin: "4px 0 0" }}>{task.due_time ? "Te aviso 30 minutos antes." : "Ponle hora si quedaste a una hora con alguien."}</p>
+    </div>
   );
 }
 
