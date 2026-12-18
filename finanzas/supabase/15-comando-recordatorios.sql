@@ -41,3 +41,7 @@ drop policy if exists "solo_dueno" on public.cc_push_subs;
 create policy "solo_dueno" on public.cc_push_subs for all to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 grant select, insert, update, delete on public.cc_push_subs to authenticated;
+
+-- El servicio que envía los avisos (Edge Function cc-push) lee estas tablas con service_role
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.cc_areas, public.cc_tasks, public.cc_routines, public.cc_routine_log, public.cc_ideas, public.cc_push_subs to service_role;

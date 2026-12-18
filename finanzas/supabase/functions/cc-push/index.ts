@@ -10,16 +10,19 @@ webpush.setVapidDetails("mailto:avisos@jh-comando.app", Deno.env.get("CC_VAPID_P
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cc-secret" };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "content-type": "application/json" } });
 
+let lastErrors: unknown[] = [];
 async function sendTo(userId: string | null, payload: Record<string, unknown>) {
   let q = db.from("cc_push_subs").select("endpoint,sub,user_id");
   if (userId) q = q.eq("user_id", userId);
-  const { data: subs } = await q;
+  const { data: subs, error: qe } = await q;
+  if (qe) lastErrors.push({ db: qe.message });
   let ok = 0;
   for (const s of subs ?? []) {
     try { await webpush.sendNotification(s.sub, JSON.stringify(payload), { TTL: 3600 }); ok++; }
     catch (e) {
-      const code = (e as { statusCode?: number }).statusCode;
-      if (code === 404 || code === 410) await db.from("cc_push_subs").delete().eq("endpoint", s.endpoint);
+      const x = e as { statusCode?: number; body?: string; message?: string };
+      lastErrors.push({ endpoint: s.endpoint.slice(0, 40), code: x.statusCode, body: x.body, msg: x.message });
+      if (x.statusCode === 404 || x.statusCode === 410) await db.from("cc_push_subs").delete().eq("endpoint", s.endpoint);
     }
   }
   return ok;
@@ -31,6 +34,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   let body: Record<string, unknown> = {};
   try { body = await req.json(); } catch {}
+  lastErrors = [];
 
   // Prueba desde la app: solo con la sesión del usuario
   if (body.test) {
@@ -38,10 +42,15 @@ Deno.serve(async (req) => {
     const { data } = await db.auth.getUser(token);
     if (!data.user) return json({ ok: false, error: "Sin sesión" }, 401);
     const n = await sendTo(data.user.id, { title: "JH Comando", body: "Listo: los recordatorios llegan a este celular.", url: "/comando", tag: "prueba" });
-    return json({ ok: n > 0, sent: n });
+    return json({ ok: n > 0, sent: n, errors: lastErrors });
   }
 
   if (req.headers.get("x-cc-secret") !== Deno.env.get("CC_CRON_SECRET")) return json({ ok: false }, 401);
+
+  if (body.debug) {
+    const n = await sendTo(null, { title: "JH Comando", body: "Prueba de recordatorios.", url: "/comando", tag: "prueba" });
+    return json({ ok: n > 0, sent: n, errors: lastErrors });
+  }
 
   if (body.resumen) {
     const t = bogotaToday();
