@@ -11,6 +11,7 @@ import {
 import { contenidoDelDia, saludo } from "@/lib/comando-dia";
 import { useComando, type CC } from "./useComando";
 import { Recordatorios } from "./Recordatorios";
+import { Asistente, MicIcon } from "./Asistente";
 
 type Tab = "hola" | "todo" | "hoy" | "ideas" | `a:${string}`;
 
@@ -91,6 +92,7 @@ function App({ theme, toggleTheme, bar, toggleBar }: { theme: string; toggleThem
   const setTodoView = (v: "area" | "fecha") => { setTodoViewState(v); try { localStorage.setItem("cc-todo-view", v); } catch {} };
   const [openTask, setOpenTask] = useState<string | null>(null);
   const [routineSheet, setRoutineSheet] = useState<{ id?: string; area?: string; title?: string } | null>(null);
+  const [asis, setAsis] = useState<null | { listen: boolean }>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { try { const t = localStorage.getItem("cc-tab") as Tab | null; if (t) setTabState(t); } catch {} }, []);
@@ -140,7 +142,7 @@ function App({ theme, toggleTheme, bar, toggleBar }: { theme: string; toggleThem
     <>
       <div className="cc-wrap">
         <Header m={m} />
-        {tab !== "ideas" && <QuickAdd m={m} defaultArea={areaTab} cc={cc} toast={toast} onRoutine={(title, area) => setRoutineSheet({ title, area })} />}
+        {tab !== "ideas" && <QuickAdd m={m} defaultArea={areaTab} cc={cc} toast={toast} onRoutine={(title, area) => setRoutineSheet({ title, area })} onVoice={() => setAsis({ listen: true })} />}
       </div>
       <nav className="cc-tabs" ref={tabsRef} role="tablist">
         <TabBtn id="hola" tab={tab} setTab={setTab}>Hola</TabBtn>
@@ -163,6 +165,7 @@ function App({ theme, toggleTheme, bar, toggleBar }: { theme: string; toggleThem
       </main>
       {task && <TaskSheet task={task} m={m} cc={cc} onClose={() => setOpenTask(null)} toast={toast} />}
       {routineSheet && <RoutineSheet init={routineSheet} m={m} cc={cc} onClose={() => setRoutineSheet(null)} toast={toast} />}
+      {asis && <Asistente m={m} cc={cc} toast={toast} autoListen={asis.listen} onClose={() => setAsis(null)} />}
       {toastMsg && <div className="cc-toast" role="status">{toastMsg}</div>}
     </>
   );
@@ -218,7 +221,7 @@ function Header({ m }: { m: Model }) {
 // ======================================================================
 //  Caja rápida para agregar
 // ======================================================================
-function QuickAdd({ m, defaultArea, cc, toast, onRoutine }: { m: Model; defaultArea: string | null; cc: CC; toast: (s: string) => void; onRoutine: (title: string, area: string) => void }) {
+function QuickAdd({ m, defaultArea, cc, toast, onRoutine, onVoice }: { m: Model; defaultArea: string | null; cc: CC; toast: (s: string) => void; onRoutine: (title: string, area: string) => void; onVoice: () => void }) {
   const [text, setText] = useState("");
   const [area, setArea] = useState<string>("");
   const [due, setDue] = useState("");
@@ -252,6 +255,7 @@ function QuickAdd({ m, defaultArea, cc, toast, onRoutine }: { m: Model; defaultA
       onFocus={() => setFocus(true)} onBlur={(e) => { if (!boxRef.current?.contains(e.relatedTarget as Node)) setFocus(false); }}>
       <div className="cc-quickrow">
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Agregar… (ej.: mañana a las 3, de 3 a 5)" enterKeyHint="done" aria-label="Nueva tarea" />
+        <button type="button" className="cc-mic" onClick={onVoice} aria-label="Hablar con el asistente"><MicIcon /></button>
         <button className="cc-add" disabled={!text.trim()} aria-label="Agregar">+</button>
       </div>
       {auto && (
