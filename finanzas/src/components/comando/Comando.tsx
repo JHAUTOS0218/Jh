@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { sb, errorText } from "@/lib/supabase";
 import {
-  addDays, areaGroups, dayOf, areaPending, describeRoutine, dueLabel, hoyGroups, inMode, longToday, missedLabel, hourLabel,
+  addDays, dayOf, dayPlan, areaFlat, missedItems, doneRecent, mins, hhmm, rangeLabel, parseQuick, areaPending, describeRoutine, dueLabel, hoyGroups, inMode, longToday, missedLabel, hourLabel,
   nextMonday, shortDate, today, todoGroups, weekStats, recomendaciones, areaLabel, remindLabel, atLocal, ymd, DIAS_CORTOS, DIAS_NOMBRE,
   type Area, type Freq, type Item, type Mode, type Model, type Routine, type Task,
 } from "@/lib/comando";
@@ -156,7 +156,7 @@ function App({ theme, toggleTheme, bar, toggleBar }: { theme: string; toggleThem
           : cc.error ? <p className="cc-err">{cc.error}</p>
           : tab === "hola" ? <Hola m={m} counts={counts} go={setTab} theme={theme} toggleTheme={toggleTheme} toast={toast} bar={bar} toggleBar={toggleBar} />
           : tab === "todo" ? <TodoView m={m} mode={todoMode} setMode={setTodoMode} view={todoView} setView={setTodoView} rowProps={rowProps} />
-          : tab === "hoy" ? <HoyView m={m} mode={mode} setMode={setMode} rowProps={rowProps} />
+          : tab === "hoy" ? <HoyView m={m} mode={mode} setMode={setMode} rowProps={rowProps} cc={cc} toast={toast} />
           : tab === "ideas" ? <IdeasView m={m} cc={cc} toast={toast} />
           : areaTab && m.areaById[areaTab] ? <AreaView area={m.areaById[areaTab]} m={m} rowProps={rowProps} onNewRoutine={() => setRoutineSheet({ area: areaTab })} onRoutine={(id) => setRoutineSheet({ id })} />
           : <p className="cc-empty">Esta área ya no existe.</p>}
@@ -230,23 +230,36 @@ function QuickAdd({ m, defaultArea, cc, toast, onRoutine }: { m: Model; defaultA
   useEffect(() => { if (!area && m.areas[0]) setArea(m.areas[0].id); }, [m.areas, area]);
   const expanded = focus || text.length > 0;
 
+  const [ignore, setIgnore] = useState(false);
+  const parsed = useMemo(() => (text.trim() && !ignore ? parseQuick(text) : null), [text, ignore]);
+  const auto = parsed && parsed.label && !due ? parsed : null;
+  useEffect(() => { if (!text) setIgnore(false); }, [text]);
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const title = text.trim();
+    const title = (auto ? auto.title : text).trim();
     if (!title || !area) return;
-    const r = await cc.addTask({ area, title, due: due || null, due_time: due && hora ? hora : null, important });
+    const d = auto ? auto.due : due || null;
+    const h = auto ? auto.time : due && hora ? hora : null;
+    const r = await cc.addTask({ area, title, due: d, due_time: h, end_time: auto?.end ?? null, important });
     if (r) {
-      toast(due && hora ? `Agregada. Te aviso 30 minutos antes.` : important && due ? `Agregada. Te aviso ese día a las 8:00 a. m.` : `Agregada a ${areaLabel(m.areaById[area]) || "la lista"}`);
-      setText(""); setDue(""); setHora(""); setImportant(false);
+      toast(h ? `Agregada${auto ? " · " + auto.label : ""}, te aviso 30 minutos antes` : important && d ? `Agregada. Te aviso ese día a las 8:00 a. m.` : `Agregada a ${areaLabel(m.areaById[area]) || "la lista"}`);
+      setText(""); setDue(""); setHora(""); setImportant(false); setIgnore(false);
     }
   };
   return (
     <form ref={boxRef} className={"cc-quick" + (expanded ? " open" : "")} onSubmit={submit}
       onFocus={() => setFocus(true)} onBlur={(e) => { if (!boxRef.current?.contains(e.relatedTarget as Node)) setFocus(false); }}>
       <div className="cc-quickrow">
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Agregar una tarea…" enterKeyHint="done" aria-label="Nueva tarea" />
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Agregar… (ej.: mañana a las 3, de 3 a 5)" enterKeyHint="done" aria-label="Nueva tarea" />
         <button className="cc-add" disabled={!text.trim()} aria-label="Agregar">+</button>
       </div>
+      {auto && (
+        <div className="cc-parsed">
+          <span>{auto.label}</span>
+          <button type="button" className="cc-link" onClick={() => setIgnore(true)}>No es fecha</button>
+        </div>
+      )}
       {expanded && (
         <div className="cc-quickmore">
           <div className="cc-chips scroll">
@@ -292,7 +305,7 @@ function Row({ it, m, onCheck, onOpen, onRename, showArea = true }: { it: Item; 
     const x = it.task;
     done = x.status === "hecha";
     title = x.title;
-    if (x.due && !done) { const d = dueLabel(x.due); meta.push(<span key="d" className={"cc-due" + (d.late ? " late" : d.today ? " today" : "")}>{d.text}{x.due_time ? " · " + hourLabel(x.due_time) : ""}</span>); }
+    if (x.due && !done) { const d = dueLabel(x.due); meta.push(<span key="d" className={"cc-due" + (d.late ? " late" : d.today ? " today" : "")}>{d.text}{x.due_time ? " · " + rangeLabel(x.due_time, x.end_time) : ""}</span>); }
     if (done && x.done_at) { const d = dayOf(x.done_at)!; meta.push(<span key="dn">{d === today() ? "Hecha hoy" : d === addDays(today(), -1) ? "Hecha ayer" : `Hecha el ${shortDate(d)}`}</span>); }
     if (x.important && !done) meta.push(<span key="i" className="cc-badge imp">Importante</span>);
     if (x.remind_at && !done && !x.reminded_at && !x.due_time && new Date(x.remind_at).getTime() > Date.now()) meta.push(<span key="ra" className="cc-remind">Aviso {remindLabel(x.remind_at)}</span>);
@@ -468,32 +481,166 @@ function Recos({ m }: { m: Model }) {
 // ======================================================================
 //  Hoy
 // ======================================================================
-function HoyBlock({ m, kind, rp }: { m: Model; kind: "trabajo" | "personal"; rp: RowProps }) {
-  const g = hoyGroups(m, (a) => (m.areaById[a]?.kind ?? "trabajo") === kind);
-  const empty = !g.pendientes.length && !g.rutinas.length;
+const HOUR = 60; // px por hora en la línea de horas
+
+function HoyView({ m, mode, setMode, rowProps, cc, toast }: { m: Model; mode: Mode; setMode: (m: Mode) => void; rowProps: RowProps; cc: CC; toast: (s: string) => void }) {
+  const t = today();
+  const [day, setDay] = useState(t);
+  const [nuevo, setNuevo] = useState<number | null>(null);
+  const filter = (a: string) => inMode(m, a, mode);
+  const p = dayPlan(m, day, filter);
   return (
     <>
-      <Section title="Vence hoy" items={g.pendientes} rp={rp} />
-      <Section title="Rutinas de hoy" items={g.rutinas} rp={rp} />
-      {empty && <p className="cc-empty">{g.hechas.length ? "Todo lo de hoy está hecho." : "No hay nada con fecha de hoy."}</p>}
-      <DoneSection items={g.hechas} rp={rp} title="Hecho hoy" />
+      <DayStrip m={m} day={day} setDay={setDay} filter={filter} />
+      <ModeSwitch mode={mode} setMode={setMode} />
+      {mode === "trabajo" && day === t && workDayDone(m) && <WorkDone setMode={setMode} />}
+      {p.atrasado.length > 0 && <Fold title="Atrasado" items={p.atrasado} rp={rowProps} late open={p.atrasado.length <= 3} />}
+      <section className="cc-sec">
+        <h2 className="cc-sectitle">Sin hora<span>{p.sinHora.length || ""}</span></h2>
+        {p.sinHora.length
+          ? <ul className="cc-list">{p.sinHora.map((it) => <Row key={it.key} it={it} {...rowProps} />)}</ul>
+          : <p className="cc-hint">Nada pendiente sin hora para {day === t ? "hoy" : "este día"}.</p>}
+      </section>
+      <Timeline m={m} day={day} events={p.eventos} rp={rowProps} onNew={setNuevo} />
+      <Fold title={day === t ? "Hecho hoy" : "Hecho"} items={p.hechas} rp={rowProps} />
+      {nuevo !== null && <EventSheet m={m} cc={cc} toast={toast} day={day} start={nuevo} onClose={() => setNuevo(null)} />}
     </>
   );
 }
 
-function HoyView({ m, mode, setMode, rowProps }: { m: Model; mode: Mode; setMode: (m: Mode) => void; rowProps: RowProps }) {
+/** Los próximos 7 días, para mirar la agenda de cualquier día */
+function DayStrip({ m, day, setDay, filter }: { m: Model; day: string; setDay: (d: string) => void; filter: (a: string) => boolean }) {
+  const t = today();
+  const days = Array.from({ length: 7 }, (_, i) => addDays(t, i));
   return (
-    <>
-      <ModeSwitch mode={mode} setMode={setMode} />
-      {mode === "trabajo" && workDayDone(m) && <WorkDone setMode={setMode} />}
-      {mode === "todo" ? (
-        <>
-          <HoyBlock m={m} kind="trabajo" rp={rowProps} />
-          <div className="cc-divider"><span>Después del trabajo</span></div>
-          <HoyBlock m={m} kind="personal" rp={rowProps} />
-        </>
-      ) : <HoyBlock m={m} kind={mode === "trabajo" ? "trabajo" : "personal"} rp={rowProps} />}
-    </>
+    <div className="cc-daystrip">
+      {days.map((d) => {
+        const p = dayPlan(m, d, filter);
+        const n = p.eventos.filter((x) => x.status !== "hecha").length + p.sinHora.length + p.atrasado.length;
+        const dt = new Date(d + "T12:00:00");
+        return (
+          <button key={d} aria-pressed={d === day} onClick={() => setDay(d)} className={d === t ? "today" : ""}>
+            <small>{d === t ? "Hoy" : DIAS_CORTOS[dt.getDay()]}</small>
+            <b>{dt.getDate()}</b>
+            <i style={{ opacity: n ? 1 : 0 }} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+interface Placed { task: Task; s: number; e: number; col: number; cols: number }
+function placeEvents(evs: Task[]): Placed[] {
+  const out: Placed[] = [];
+  let cluster: Placed[] = [], cols: number[] = [], end = -1;
+  const close = () => { cluster.forEach((c) => (c.cols = cols.length)); out.push(...cluster); cluster = []; cols = []; };
+  for (const task of evs) {
+    const s = mins(task.due_time!);
+    let e = task.end_time ? mins(task.end_time) : s + 60;
+    if (e <= s) e = s + 30;
+    if (s >= end) { close(); end = -1; }
+    let col = cols.findIndex((c) => c <= s);
+    if (col < 0) { col = cols.length; cols.push(e); } else cols[col] = e;
+    cluster.push({ task, s, e, col, cols: 0 });
+    end = Math.max(end, e);
+  }
+  close();
+  return out;
+}
+
+function Timeline({ m, day, events, rp, onNew }: { m: Model; day: string; events: Task[]; rp: RowProps; onNew: (min: number) => void }) {
+  const placed = placeEvents(events);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const i = setInterval(() => setNow(new Date()), 60000); return () => clearInterval(i); }, []);
+  const isToday = day === today();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  let h0 = 7, h1 = 21;
+  placed.forEach((p) => { h0 = Math.min(h0, Math.floor(p.s / 60)); h1 = Math.max(h1, Math.ceil(p.e / 60)); });
+  if (isToday) { h0 = Math.min(h0, Math.floor(nowMin / 60)); h1 = Math.max(h1, Math.ceil((nowMin + 1) / 60)); }
+  h1 = Math.min(24, h1);
+  const hours = Array.from({ length: h1 - h0 }, (_, i) => h0 + i);
+  const y = (min: number) => ((min - h0 * 60) / 60) * HOUR;
+  return (
+    <section className="cc-sec">
+      <h2 className="cc-sectitle">Con hora<span>{events.length || ""}</span></h2>
+      <p className="cc-hint">Toca una hora vacía para poner algo de tal hora a tal hora.</p>
+      <div className="cc-tl" style={{ height: hours.length * HOUR }}>
+        {hours.map((h) => (
+          <button key={h} className="cc-tlslot" style={{ top: y(h * 60), height: HOUR }} onClick={() => onNew(h * 60)} aria-label={`Agregar a las ${hourLabel(h + ":00")}`}>
+            <span>{h === 12 ? "12 p. m." : `${h % 12 || 12} ${h < 12 ? "a. m." : "p. m."}`}</span>
+          </button>
+        ))}
+        {isToday && nowMin >= h0 * 60 && nowMin <= h1 * 60 && <div className="cc-tlnow" style={{ top: y(nowMin) }}><i /></div>}
+        {placed.map((p) => {
+          const area = m.areaById[p.task.area];
+          const done = p.task.status === "hecha";
+          const it: Item = { kind: "task", key: p.task.id, task: p.task, area: p.task.area };
+          const hgt = Math.max(30, y(p.e) - y(p.s) - 3);
+          return (
+            <div key={p.task.id} className={"cc-ev" + (done ? " done" : "") + (hgt < 46 ? " short" : hgt < 70 ? " mid" : "")}
+              style={{ top: y(p.s) + 1, height: hgt, left: `calc(var(--tlgut) + (100% - var(--tlgut)) * ${p.col / p.cols})`, width: `calc((100% - var(--tlgut)) / ${p.cols} - 4px)`, ["--c" as string]: area?.color ?? "#888" }}>
+              <button className="cc-check sm" onClick={(e) => rp.onCheck(it, e)} aria-label={done ? "Marcar pendiente" : "Marcar hecha"} style={{ ["--c" as string]: area?.color }}>
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg>
+              </button>
+              <button className="cc-evbody" onClick={() => rp.onOpen(it)}>
+                <b>{p.task.title}</b>
+                <small>{rangeLabel(p.task.due_time!, p.task.end_time)} · {areaLabel(area)}</small>
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** Crear un evento desde la línea de horas: de tal hora a tal hora */
+function EventSheet({ m, cc, toast, day, start, onClose }: { m: Model; cc: CC; toast: (s: string) => void; day: string; start: number; onClose: () => void }) {
+  const [title, setTitle] = useState("");
+  const [area, setArea] = useState(() => { try { return localStorage.getItem("cc-ev-area") || m.areas[0]?.id || ""; } catch { return m.areas[0]?.id || ""; } });
+  const [ini, setIni] = useState(hhmm(start));
+  const [fin, setFin] = useState(hhmm(start + 60));
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !area) return;
+    const r = await cc.addTask({ area, title: title.trim(), due: day, due_time: ini, end_time: fin && fin > ini ? fin : null });
+    try { localStorage.setItem("cc-ev-area", area); } catch {}
+    if (r) { toast(`Agendado: ${rangeLabel(ini + ":00", fin > ini ? fin + ":00" : null)}, te aviso 30 minutos antes`); onClose(); }
+  };
+  return (
+    <Sheet onClose={onClose}>
+      <form onSubmit={save} className="cc-evform">
+        <p className="cc-kicker">{day === today() ? "Hoy" : shortDate(day)}</p>
+        <input autoFocus className="cc-evtitle" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="¿Qué vas a hacer?" enterKeyHint="done" />
+        <div className="cc-inline wrap">
+          <label className="cc-datefield"><span>De</span><input type="time" value={ini} onChange={(e) => { const v = e.target.value; const d = mins(fin) - mins(ini); setIni(v); if (v) setFin(hhmm(Math.min(23 * 60 + 59, mins(v) + Math.max(15, d)))); }} /></label>
+          <label className="cc-datefield"><span>Hasta</span><input type="time" value={fin} onChange={(e) => setFin(e.target.value)} /></label>
+        </div>
+        <div className="cc-chips scroll">
+          {m.areas.map((a) => (
+            <button type="button" key={a.id} className="cc-chip" aria-pressed={area === a.id} onClick={() => setArea(a.id)}>
+              <i className="cc-dot" style={{ background: a.color }} />{areaLabel(a)}
+            </button>
+          ))}
+        </div>
+        <button className="cc-btn primary big" disabled={!title.trim()}>Agendar</button>
+      </form>
+    </Sheet>
+  );
+}
+
+/** Lista que se abre y se cierra, sin cuadro (rutinas, hechas) */
+function Fold({ title, items, rp, showArea = true, late = false, open: open0 = false }: { title: string; items: Item[]; rp: RowProps; showArea?: boolean; late?: boolean; open?: boolean }) {
+  const [open, setOpen] = useState(open0);
+  if (!items.length) return null;
+  return (
+    <section className={"cc-sec" + (late ? " cc-latesec" : " cc-donesec")}>
+      <button className="cc-fold" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span>{title}</span><span className="cc-muted">{items.length} {open ? "▴" : "▾"}</span>
+      </button>
+      {open && <ul className="cc-list">{items.map((it) => <Row key={it.key} it={it} {...rp} showArea={showArea} />)}</ul>}
+    </section>
   );
 }
 
@@ -501,37 +648,50 @@ function HoyView({ m, mode, setMode, rowProps }: { m: Model; mode: Mode; setMode
 //  Área
 // ======================================================================
 function AreaView({ area, m, rowProps, onNewRoutine, onRoutine }: { area: Area; m: Model; rowProps: RowProps; onNewRoutine: () => void; onRoutine: (id: string) => void }) {
-  const g = areaGroups(m, area.id);
+  const [sort, setSortState] = useState<"recientes" | "fecha">("recientes");
+  const [rutOpen, setRutOpen] = useState(false);
+  useEffect(() => { try { if (localStorage.getItem("cc-area-sort") === "fecha") setSortState("fecha"); } catch {} }, []);
+  const setSort = (v: "recientes" | "fecha") => { setSortState(v); try { localStorage.setItem("cc-area-sort", v); } catch {} };
+  const items = areaFlat(m, area.id, sort);
+  const hechas = doneRecent(m, (a) => a === area.id);
+  const atrasadas = missedItems(m).filter((i) => i.area === area.id);
   const routines = m.routines.filter((r) => r.area === area.id);
-  const empty = !g.progreso.length && !g.fecha.length && !g.siguiente.length && !g.resto.length && !g.vencidasRut.length;
   return (
     <>
       <div className="cc-areahead">
         <h2><i className="cc-dot big" style={{ background: area.color }} />{area.name}</h2>
-        <span className="cc-muted">{area.kind === "trabajo" ? "Trabajo" : "Personal"}</span>
+        <span className="cc-muted">{items.length + atrasadas.length} pendientes</span>
       </div>
-      <Section title="Rutinas pendientes" items={g.vencidasRut} rp={rowProps} showArea={false} />
-      <Section title="En progreso" items={g.progreso} rp={rowProps} showArea={false} />
-      <Section title="Con fecha" items={g.fecha} rp={rowProps} showArea={false} />
-      <Section title="Siguiente" items={g.siguiente} rp={rowProps} showArea={false} />
-      <Section title="Sin fecha" items={g.resto} rp={rowProps} showArea={false} />
-      {empty && <p className="cc-empty">No hay pendientes en {area.name}.</p>}
-      <section className="cc-sec">
-        <h2 className="cc-sectitle">Rutinas<span>{routines.length}</span></h2>
-        <ul className="cc-list">
-          {routines.map((r) => (
-            <li key={r.id} className={"cc-row" + (r.active ? "" : " paused")}>
-              <span className="cc-rutic" aria-hidden><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3" /></svg></span>
-              <button className="cc-rowbody" onClick={() => onRoutine(r.id)}>
-                <span className="cc-title">{r.title}</span>
-                <span className="cc-meta"><span>{describeRoutine(r)}</span>{!r.active && <span className="cc-badge">En pausa</span>}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        <button className="cc-btn ghost" onClick={onNewRoutine}>Nueva rutina</button>
+      <div className="cc-viewsw">
+        <button aria-pressed={sort === "recientes"} onClick={() => setSort("recientes")}>Lo último primero</button>
+        <button aria-pressed={sort === "fecha"} onClick={() => setSort("fecha")}>Por fecha</button>
+      </div>
+      {items.length
+        ? <ul className="cc-list">{items.map((it) => <Row key={it.key} it={it} {...rowProps} showArea={false} />)}</ul>
+        : <p className="cc-empty">No hay pendientes en {area.name}.</p>}
+      <Fold title="Rutinas atrasadas" items={atrasadas} rp={rowProps} showArea={false} late open />
+      <section className="cc-sec cc-donesec">
+        <button className="cc-fold" onClick={() => setRutOpen(!rutOpen)} aria-expanded={rutOpen}>
+          <span>Rutinas</span><span className="cc-muted">{routines.length} {rutOpen ? "▴" : "▾"}</span>
+        </button>
+        {rutOpen && (
+          <>
+            <ul className="cc-list">
+              {routines.map((r) => (
+                <li key={r.id} className={"cc-row" + (r.active ? "" : " paused")}>
+                  <span className="cc-rutic" aria-hidden><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3" /></svg></span>
+                  <button className="cc-rowbody" onClick={() => onRoutine(r.id)}>
+                    <span className="cc-title">{r.title}</span>
+                    <span className="cc-meta"><span>{describeRoutine(r)}</span>{!r.active && <span className="cc-badge">En pausa</span>}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <button className="cc-btn ghost" onClick={onNewRoutine}>Nueva rutina</button>
+          </>
+        )}
       </section>
-      <DoneSection items={g.hechas} rp={rowProps} showArea={false} />
+      <Fold title="Hecho en los últimos 7 días" items={hechas} rp={rowProps} showArea={false} />
     </>
   );
 }
@@ -834,28 +994,50 @@ function TitleEdit({ task, cc, toast, done }: { task: Task; cc: CC; toast: (s: s
 /** Fecha y hora de la tarea, a la vista: la hora es para citas y avisa 30 minutos antes */
 function WhenBox({ task, cc, toast }: { task: Task; cc: CC; toast: (s: string) => void }) {
   const [hora, setHora] = useState(task.due_time?.slice(0, 5) ?? "");
+  const [fin, setFin] = useState(task.end_time?.slice(0, 5) ?? "");
   const pend = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendF = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => { setHora(task.due_time?.slice(0, 5) ?? ""); }, [task.due_time]);
+  useEffect(() => { setFin(task.end_time?.slice(0, 5) ?? ""); }, [task.end_time]);
   const saveHora = (h: string) => {
     setHora(h);
-    if (!h) { cc.updateTask(task.id, { due_time: null }); return; }
+    if (!h) { setFin(""); cc.updateTask(task.id, { due_time: null, end_time: null }); return; }
     // si no tenía fecha, la hora es para hoy
     cc.updateTask(task.id, { due_time: h, due: task.due ?? today() });
-    toast(`Hora: ${hourLabel(h + ":00")}. Te aviso 30 minutos antes.`.replace("m..", "m."));
+    toast(`Hora: ${hourLabel(h + ":00")}, te aviso 30 minutos antes`);
+  };
+  const saveFin = (f: string) => {
+    if (f && hora && f <= hora) { toast("La hora de fin tiene que ser después del inicio."); return; }
+    cc.updateTask(task.id, { end_time: f || null });
+  };
+  const quitarFecha = () => {
+    if (pend.current) clearTimeout(pend.current);
+    if (pendF.current) clearTimeout(pendF.current);
+    setHora(""); setFin("");
+    cc.updateTask(task.id, { due: null, due_time: null, end_time: null, remind_at: null });
+    toast("Sin fecha. Sigue en la lista del negocio.");
   };
   return (
     <div className="cc-whenbox">
       <h3>Fecha y hora</h3>
       <div className="cc-inline wrap">
         <label className="cc-datefield"><span>Fecha</span>
-          <input type="date" value={task.due ?? ""} onChange={(e) => cc.updateTask(task.id, { due: e.target.value || null, ...(e.target.value ? {} : { due_time: null }) })} />
+          <input type="date" value={task.due ?? ""} onChange={(e) => cc.updateTask(task.id, { due: e.target.value || null, ...(e.target.value ? {} : { due_time: null, end_time: null }) })} />
         </label>
-        <label className="cc-datefield"><span>Hora</span>
+        <label className="cc-datefield"><span>De</span>
           <input type="time" value={hora} onChange={(e) => { const v = e.target.value; setHora(v); if (pend.current) clearTimeout(pend.current); pend.current = setTimeout(() => { if (v !== (task.due_time?.slice(0, 5) ?? "")) saveHora(v); }, 900); }} />
         </label>
-        {hora && <button className="cc-link" onClick={() => { if (pend.current) clearTimeout(pend.current); saveHora(""); }}>Sin hora</button>}
+        {hora && (
+          <label className="cc-datefield"><span>Hasta</span>
+            <input type="time" value={fin} onChange={(e) => { const v = e.target.value; setFin(v); if (pendF.current) clearTimeout(pendF.current); pendF.current = setTimeout(() => { if (v !== (task.end_time?.slice(0, 5) ?? "")) saveFin(v); }, 900); }} />
+          </label>
+        )}
       </div>
-      <p className="cc-hint" style={{ margin: "4px 0 0" }}>{task.due_time ? "Te aviso 30 minutos antes." : "Ponle hora si quedaste a una hora con alguien."}</p>
+      <div className="cc-inline wrap" style={{ marginTop: 8 }}>
+        {hora && <button className="cc-link" onClick={() => { if (pend.current) clearTimeout(pend.current); saveHora(""); }}>Quitar hora</button>}
+        {task.due && <button className="cc-link" onClick={quitarFecha}>Quitar fecha</button>}
+      </div>
+      <p className="cc-hint" style={{ margin: "4px 0 0" }}>{task.due_time ? "Te aviso 30 minutos antes. Sale en la línea de horas de Hoy." : task.due ? "Si quitas la fecha, la tarea sigue en su negocio, sin día." : "Sin fecha: está en la lista de su negocio."}</p>
     </div>
   );
 }

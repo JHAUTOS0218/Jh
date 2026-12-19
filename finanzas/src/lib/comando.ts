@@ -9,6 +9,7 @@ export interface Task {
   status: "pendiente" | "en_progreso" | "hecha"; is_next: boolean; subtasks: Sub[];
   done_at: string | null; created_at: string;
   tip: string; important: boolean; remind_at: string | null; reminded_at: string | null; due_time: string | null;
+  end_time?: string | null;
 }
 export type Freq = "diaria" | "semanal" | "mes_dia" | "mes_nth";
 export interface Routine {
@@ -188,6 +189,90 @@ export function hoyGroups(m: Model, filter: (area: string) => boolean, t = today
   const rt = todayRoutineItems(m, t);
   const hechasT = m.tasks.filter((x) => filter(x.area) && x.status === "hecha" && dayOf(x.done_at) === t).map(ti);
   return { pendientes, rutinas: rt.pending.filter((i) => filter(i.area)), hechas: [...hechasT, ...rt.done.filter((i) => filter(i.area))] };
+}
+
+/** "15:00:00" → minutos desde medianoche */
+export const mins = (hms: string) => { const [h, mi] = hms.split(":").map(Number); return h * 60 + (mi || 0); };
+export const hhmm = (n: number) => `${String(Math.floor(n / 60) % 24).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+/** "3:00 – 4:30 p. m." */
+export function rangeLabel(a: string, b?: string | null) {
+  if (!b) return hourLabel(a);
+  const A = hourLabel(a), B = hourLabel(b);
+  const sa = A.slice(-5), sb = B.slice(-5);
+  return sa === sb ? `${A.slice(0, -6)} – ${B}` : `${A} – ${B}`;
+}
+
+/** Agenda de un día: lo que tiene hora va en la línea de horas, lo demás arriba "sin hora" */
+export interface DayPlan { atrasado: Item[]; sinHora: Item[]; eventos: Task[]; hechas: Item[] }
+export function dayPlan(m: Model, day: string, filter: (area: string) => boolean, t = today()): DayPlan {
+  const tasks = m.tasks.filter((x) => filter(x.area));
+  const eventos = tasks.filter((x) => x.due === day && x.due_time && (open(x) || dayOf(x.done_at) === day || x.status === "hecha"))
+    .sort((a, b) => (a.due_time || "").localeCompare(b.due_time || ""));
+  const late = day === t ? [...tasks.filter((x) => open(x) && x.due && x.due < t).map(ti), ...missedItems(m, t).filter((i) => filter(i.area))].sort(byDue) : [];
+  const delDia = tasks.filter((x) => open(x) && x.due === day && !x.due_time).map(ti);
+  const ruts: Item[] = [], rutDone: Item[] = [];
+  for (const r of m.routines) {
+    if (!filter(r.area) || !occursOn(r, day)) continue;
+    const it: Item = { kind: "rut", key: "r" + r.id + day, routine: r, date: day, area: r.area, more: 0, missed: false };
+    (m.done.has(r.id + "|" + day) ? rutDone : ruts).push(it);
+  }
+  const hechasT = tasks.filter((x) => x.status === "hecha" && !x.due_time && dayOf(x.done_at) === day).map(ti);
+  return { atrasado: late, sinHora: [...delDia, ...ruts], eventos, hechas: [...hechasT, ...rutDone] };
+}
+
+/** Lista plana de un área: lo último que agregaste primero (o por fecha) */
+export function areaFlat(m: Model, area: string, sort: "recientes" | "fecha"): Item[] {
+  const tasks = m.tasks.filter((x) => x.area === area && open(x)).map(ti);
+  const cmp = sort === "recientes"
+    ? (a: Item, b: Item) => (a.kind === "task" && b.kind === "task" ? b.task.created_at.localeCompare(a.task.created_at) : 0)
+    : (a: Item, b: Item) => byDue(a, b) || (a.kind === "task" && b.kind === "task" ? b.task.created_at.localeCompare(a.task.created_at) : 0);
+  return tasks.sort(cmp);
+}
+
+// ---------------- Lenguaje natural en la caja rápida ----------------
+const DIA_RE = "lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo";
+const DIA_IDX: Record<string, number> = { domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
+const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** Hora suelta de "a las 3": de 1 a 6 se entiende de la tarde (horario de trabajo) */
+function toH(h: number, mi: number, ap?: string) {
+  if (ap) { const pm = /p/i.test(ap); if (pm && h < 12) h += 12; if (!pm && h === 12) h = 0; }
+  else if (h >= 1 && h <= 6) h += 12;
+  return hhmm(h * 60 + mi);
+}
+export interface Parsed { title: string; due: string | null; time: string | null; end: string | null; label: string }
+/** "Llamar a Mauricio mañana a las 3" → título limpio, fecha mañana, 15:00 */
+export function parseQuick(text: string, t = today()): Parsed {
+  let s = " " + text + " ";
+  let due: string | null = null, time: string | null = null, end: string | null = null;
+  let mm: RegExpMatchArray | null;
+  const take = () => { s = s.replace(mm![0], " "); };
+  if ((mm = s.match(/\spasado\s+ma[nñ]ana(?=\s)/i))) { due = addDays(t, 2); take(); }
+  else if ((mm = s.match(/\sma[nñ]ana(?=\s)/i))) { due = addDays(t, 1); take(); }
+  else if ((mm = s.match(/\shoy(?=\s)/i))) { due = t; take(); }
+  else if ((mm = s.match(new RegExp(`\\s(?:el\\s+|este\\s+|pr[oó]ximo\\s+)?(${DIA_RE})(?=\\s)`, "i")))) {
+    const want = DIA_IDX[norm(mm[1])];
+    due = addDays(t, (want - parse(t).getDay() + 7) % 7); take();
+  }
+  const H = "(\\d{1,2})(?:[:.](\\d{2}))?\\s*(a\\.?\\s?m\\.?|p\\.?\\s?m\\.?)?";
+  const hr = (h: number, mi: number, ap?: string) => (h > 12 ? hhmm(h * 60 + mi) : toH(h, mi, ap));
+  if ((mm = s.match(new RegExp(`\\sde(?:sde)?\\s+(?:las?\\s+)?${H}\\s+(?:a|hasta)\\s+(?:las?\\s+)?${H}(?=\\s)`, "i")))) {
+    const ap2 = mm[6];
+    end = hr(+mm[4], +(mm[5] || 0), ap2);
+    time = hr(+mm[1], +(mm[2] || 0), mm[3] || ap2);
+    if (mins(time) > mins(end)) time = hhmm(+mm[1] * 60 + +(mm[2] || 0));
+    take();
+  } else if ((mm = s.match(new RegExp(`\\sa\\s+las?\\s+${H}(?=\\s)`, "i")))
+    || (mm = s.match(/\s(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)(?=\s)/i))
+    || (mm = s.match(/\s(\d{1,2}):(\d{2})(?=\s)/))) {
+    const h = +mm[1];
+    if (h <= 23) { time = hr(h, +(mm[2] || 0), mm[3]); take(); }
+  }
+  if (time && !due) due = t;
+  const title = s.replace(/\s+/g, " ").trim().replace(/\s+(a|el|de|para)$/i, "");
+  const parts: string[] = [];
+  if (due) parts.push(dueLabel(due, t).text);
+  if (time) parts.push(rangeLabel(time + ":00", end ? end + ":00" : null));
+  return { title: title || text.trim(), due, time, end, label: parts.join(" · ") };
 }
 
 export interface AreaGroups { progreso: Item[]; fecha: Item[]; siguiente: Item[]; resto: Item[]; vencidasRut: Item[]; hechas: Item[] }

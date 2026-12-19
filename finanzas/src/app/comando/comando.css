@@ -147,12 +147,14 @@
 
 /* ---------- Listas ---------- */
 .cc-sec { margin-top: 26px; }
-.cc-sectitle { margin: 0 0 8px; font-size: 13px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); display: flex; gap: 8px; align-items: center; }
-.cc-sectitle span { font-weight: 700; letter-spacing: 0; opacity: 0.8; }
+.cc-sectitle { margin: 0 0 2px; font-size: 20px; font-weight: 800; letter-spacing: -0.01em; color: var(--ink); display: flex; gap: 8px; align-items: center; }
+.cc-sectitle span { font-weight: 700; font-size: 15px; color: var(--muted); }
 .cc-hint { margin: -4px 0 8px; font-size: 14px; color: var(--muted); }
-.cc-list { list-style: none; margin: 0; padding: 0 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; }
-.cc-row { display: flex; gap: 14px; align-items: flex-start; padding: 14px 0; border-top: 1px solid var(--line); }
-.cc-row:first-child { border-top: 0; }
+.cc-list { list-style: none; margin: 0; padding: 0; }
+/* Como Recordatorios: una sola línea continua, con la raya debajo del texto y no cuadros */
+.cc-row { display: flex; gap: 14px; align-items: flex-start; padding-top: 12px; }
+.cc-row > .cc-rowbody, .cc-row > .cc-rowedit { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.cc-list .cc-row:last-child > .cc-rowbody { border-bottom-color: transparent; }
 .cc-check { --c: var(--accent); width: 28px; height: 28px; flex: none; margin-top: 1px; border-radius: 50%; border: 2px solid var(--line-2) !important; display: grid; place-items: center; color: transparent; position: relative; }
 .cc-check::after { content: ""; position: absolute; inset: -9px; }
 .cc-check svg { width: 15px; height: 15px; }
@@ -264,7 +266,7 @@
 .cc-recos li b { display: block; font-size: 16px; }
 .cc-recos li p { margin: 2px 0 0; font-size: 15px; color: var(--ink-2); }
 .cc-hola .cc-recos { margin-top: 0; }
-.cc-sectitle.area { color: var(--ink); font-size: 14px; }
+.cc-sectitle.area { color: var(--ink); font-size: 20px; }
 .cc-sectitle .cc-dot { width: 10px; height: 10px; }
 .cc-badge.imp { background: var(--accent-soft); color: var(--accent); }
 .cc-remind { font-weight: 600; }
@@ -306,3 +308,52 @@
 .cc-areabtn-act { color: var(--accent); font-weight: 700; }
 .cc-movebox { background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
 .cc-movebox h3 { margin: 0 0 8px; font-size: 13px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+
+/* ---------- Plegables (rutinas, hechas) ---------- */
+.cc-fold { width: 100%; min-height: 46px; display: flex; justify-content: space-between; align-items: center; font-size: 17px; font-weight: 700; border-top: 1px solid var(--line); }
+.cc-fold .cc-muted { font-size: 15px; }
+.cc-sec.cc-donesec { margin-top: 22px; }
+
+/* ---------- Caja rápida: lo que entendí del texto ---------- */
+.cc-parsed { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 0 4px 0 12px; border-radius: 12px; background: rgba(229, 72, 77, 0.12); color: var(--accent); font-weight: 700; font-size: 14px; }
+.cc-parsed .cc-link { font-size: 13px; color: var(--muted); min-height: 36px; }
+
+/* ---------- Hoy: días de la semana ---------- */
+.cc-daystrip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 4px; }
+.cc-daystrip button { display: grid; justify-items: center; gap: 2px; padding: 6px 0 5px; border-radius: 14px; color: var(--muted); }
+.cc-daystrip small { font-size: 12px; font-weight: 700; text-transform: capitalize; }
+.cc-daystrip b { font-size: 19px; color: var(--ink); width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; }
+.cc-daystrip i { width: 5px; height: 5px; border-radius: 50%; background: var(--muted); }
+.cc-daystrip button.today small { color: var(--accent); }
+.cc-daystrip button[aria-pressed="true"] b { background: var(--ink); color: var(--bg); }
+.cc-daystrip button.today[aria-pressed="true"] b { background: var(--accent); color: #fff; }
+
+/* ---------- Hoy: línea de horas ---------- */
+.cc-tl { --tlgut: 58px; position: relative; margin-top: 10px; }
+.cc-tlslot { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line) !important; display: block; text-align: left; }
+.cc-tlslot span { position: absolute; top: -9px; left: 0; width: 50px; text-align: right; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--bg); padding-right: 6px; }
+.cc-tlslot:active { background: var(--surface); }
+.cc-tlnow { position: absolute; left: calc(var(--tlgut) - 6px); right: 0; height: 0; border-top: 2px solid var(--accent); z-index: 3; pointer-events: none; }
+.cc-tlnow i { position: absolute; left: -5px; top: -6px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.cc-ev { position: absolute; z-index: 2; display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border-radius: 10px; overflow: hidden;
+  background: color-mix(in srgb, var(--c) 18%, var(--bg)); border-left: 4px solid var(--c); }
+.cc-ev.short { align-items: center; padding: 3px 8px; }
+.cc-ev.done { opacity: 0.55; }
+.cc-ev.done b { text-decoration: line-through; }
+.cc-ev.done .cc-check { background: var(--c) !important; border-color: var(--c) !important; color: #fff; }
+.cc-check.sm { width: 22px; height: 22px; border-width: 2px; }
+.cc-check.sm svg { width: 12px; height: 12px; }
+.cc-evbody { flex: 1; min-width: 0; text-align: left; display: grid; gap: 1px; align-self: stretch; align-content: start; }
+.cc-evbody b { font-size: 15px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.cc-ev.short .cc-evbody { display: flex; gap: 8px; align-items: center; align-content: center; }
+.cc-ev.short .cc-evbody b { -webkit-line-clamp: 1; white-space: nowrap; display: block; }
+.cc-evbody small { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Nuevo evento ---------- */
+.cc-evform { display: grid; gap: 14px; }
+.cc-evform .cc-kicker { margin: 0; }
+.cc-evtitle { font-size: 22px; font-weight: 700; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line-2); background: transparent; color: var(--ink); width: 100%; outline: none; }
+.cc-latesec { margin-top: 18px; }
+.cc-latesec .cc-fold { border-top: 0; color: var(--late); }
+.cc-latesec .cc-fold .cc-muted { color: var(--late); }
+.cc-ev.mid .cc-evbody b { -webkit-line-clamp: 1; }
