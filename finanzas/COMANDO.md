@@ -33,6 +33,8 @@ personal = Personal, casa = Casa (después del trabajo).
 
 - Agregar tarea: insert into cc_tasks (area, title, notes, tip, due, important, source) values ('autos', 'Título corto', 'detalle', 'cómo hacerla, en 1-3 frases', '2026-12-20' o null, true/false, 'claude');
 - Cita a una hora fija: pon due y due_time ('13:30'); avisa sola 30 minutos antes. Solo para citas, no para todo.
+- Bloque de tal hora a tal hora: además pon end_time ('15:00'). Sale en la línea de horas de Hoy.
+- Quitar el día a una tarea: due = null, due_time = null, end_time = null. Sigue en su negocio, sin fecha.
 - Recordatorio a una hora: update cc_tasks set remind_at = '2026-12-20 15:00-05' where id = '...'; (llega como notificación al iPhone). Si es importante y tiene fecha, avisa solo ese día a las 8:00 a. m.
 - Marcar hecha: update cc_tasks set status = 'hecha', done_at = now() where id = '...';
 - En progreso: status = 'en_progreso'. Siguiente: is_next = true. Sub-tareas: subtasks = '[{"t":"paso","done":false}]'.
