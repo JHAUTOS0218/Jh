@@ -111,6 +111,7 @@ Si Julián después compra el carro, avisa al jefe de inventario para que lo reg
 - **Más difíciles de vender en Cartagena:** Nissan (por la percepción de la caja CVT), Audi y europeos viejos, SUV grandes a gasolina (4Runner, CX-9), Ford (Edge, Escape), Seat, Dodge, Kangoo.
 - **Muy comerciales:** Kia (Picanto, Rio, K3), Mazda (CX-30, CX-5 y Mazda 2), Chevrolet Beat/Onix, Renault Logan y Sandero (si están bien de km).
 - **Mazda 3 (noviembre de 2026):** según Julián, no se está vendiendo tan rápido. No lo trates como muy comercial: margen y ganancia en la parte media-alta, tiempo de venta más largo y compra con colchón.
+- **Precio del 0 km y cambio de año (dic 2026):** compara siempre el usado contra lo que cuesta hoy el mismo carro nuevo (los 0 km han bajado). Si el usado queda muy cerca del nuevo, nadie lo compra. En diciembre y enero ten en cuenta que el carro suma un año más con el cambio de modelo: castiga un poco más el precio de venta y el tiempo.
 - **Tickets altos:** un carro de más de $100M deja poco margen en porcentaje si compite con el interior.
 - **Salvamento:** se compra mucho más barato y se vende rápido, nunca cerca del precio de uno normal.
 - **Criterio de selección:** no hay límite por gama. Se buscan carros comerciales a buen precio para dejarlos hermosos y ganarles. Si el km es alto pero hay referencias que se sostienen, no lo descartes sin buscar.
