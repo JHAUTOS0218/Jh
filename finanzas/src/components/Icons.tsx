@@ -37,6 +37,7 @@ export const IDollar = (p: P) => base(p, <><path d="M12 2v20" /><path d="M17 6H9
 export const ILogout = (p: P) => base(p, <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5M21 12H9" /></>);
 export const IAlert = (p: P) => base(p, <><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></>);
 export const ISparkle = (p: P) => base(p, <><path d="M12 3v4M12 17v4M3 12h4M17 12h4" /><path d="m6 6 2 2M16 16l2 2M6 18l2-2M16 8l2-2" /></>);
+export const IMic = (p: P) => base(p, <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" /></>);
 export const ICalendar = (p: P) => base(p, <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>);
 export const ITarget = (p: P) => base(p, <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" /></>);
 export const IHandCoins = (p: P) => base(p, <><circle cx="16" cy="7" r="3" /><path d="M2 17h3l5 3 9-4a1.5 1.5 0 0 0-1-2.8L13 15H9" /><path d="M5 13h4a2 2 0 0 1 0 4" /></>);

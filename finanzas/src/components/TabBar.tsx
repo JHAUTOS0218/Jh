@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useData } from "@/lib/store";
+import { VoiceButton } from "./Voice";
 import { IChart, IGrid, IHandCoins, IHome, IList, IPlus, ITarget } from "./Icons";
 
 export function TabBar() {
@@ -14,6 +15,7 @@ export function TabBar() {
   );
   return (
     <>
+      <VoiceButton />
       <button className="fab" onClick={() => openTx()} aria-label="Registrar movimiento"><IPlus size={28} strokeWidth={2.2} /></button>
       <nav className="tabbar">
         <div className="inner">
