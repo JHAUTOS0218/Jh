@@ -66,8 +66,13 @@ export function Asistente({ m, cc, toast, onClose, autoListen }: { m: Model; cc:
     setBusy(true); setAviso(null);
     let p: Plan | null = null;
     try {
-      const { data, error } = await sb().functions.invoke("cc-plan", { body: { text: said, context: planContext(m, today(), new Date(), plan) } });
-      if (error) throw error;
+      const { data: ses } = await sb().auth.getSession();
+      const res = await fetch("/api/plan", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${ses.session?.access_token ?? ""}` },
+        body: JSON.stringify({ text: said, context: planContext(m, today(), new Date(), plan) }),
+      });
+      const data = await res.json();
       if (data?.plan) p = cleanPlan(m, data.plan);
       else if (data?.error === "sin_clave") setAviso("Plan hecho sin IA (todavía no está activada). Igual te organizo lo que dijiste.");
       else if (data?.error) setAviso(data.error + " Te dejo un plan básico.");
